@@ -16,28 +16,28 @@ export class TeamController {
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Get('admin/team')
   async getAdminTeam() {
     return this.teamService.getAllAdmin();
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Post('admin/team')
   async createTeamMember(@Body() body: any) {
     return this.teamService.create(body);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Put('admin/team/:id')
   async updateTeamMember(@Param('id') id: string, @Body() body: any) {
     return this.teamService.update(id, body);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Delete('admin/team/:id')
   async deleteTeamMember(@Param('id') id: string) {
     return this.teamService.delete(id);

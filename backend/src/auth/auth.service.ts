@@ -66,12 +66,12 @@ export class AuthService {
     const activeProductsPin = config?.productsAdminPin || '222222';
     const activeSpecialistPin = config?.specialistPin || '777777';
 
-    // 1. Validar Dueña (masterPin / masterPinHash)
+    // 1. Validar Dueña: si existe masterPinHash en BD, comparar contra el hash vigente
     let isOwner = false;
-    if (trimmed === activeMasterPin) {
-      isOwner = true;
-    } else if (config?.masterPinHash) {
+    if (config?.masterPinHash) {
       isOwner = await bcrypt.compare(trimmed, config.masterPinHash);
+    } else {
+      isOwner = trimmed === activeMasterPin;
     }
 
     let matchedRole: 'OWNER' | 'ADMIN_SERVICIOS' | 'ADMIN_PRODUCTOS' | 'ADMIN' | 'SPECIALIST' | null = null;
@@ -119,12 +119,13 @@ export class AuthService {
       throw new BadRequestException('El nuevo PIN debe tener exactamente 6 dígitos numéricos.');
     }
 
-    const hashed = await bcrypt.hash(String(newPin).trim(), 10);
+    const cleanPin = String(newPin).trim();
+    const hashed = await bcrypt.hash(cleanPin, 10);
 
     await this.prisma.businessConfig.upsert({
       where: { id: 'singleton' },
-      update: { masterPinHash: hashed },
-      create: { id: 'singleton', masterPinHash: hashed },
+      update: { masterPin: cleanPin, masterPinHash: hashed },
+      create: { id: 'singleton', masterPin: cleanPin, masterPinHash: hashed },
     });
 
     return { success: true, message: 'PIN Maestro actualizado exitosamente.' };

@@ -34,11 +34,6 @@ export default function AdminServicios() {
     toggleServiceActive 
   } = useAdmin()
 
-  // Las especialistas NO gestionan servicios (rol exclusivo de Dueña o Administradora)
-  if (currentUserRole === 'SPECIALIST') {
-    return <Navigate to="/admin/agenda" replace />
-  }
-
   const [activeTab, setActiveTab] = useState('servicios') // 'servicios' | 'categorias'
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('all')
 
@@ -60,6 +55,14 @@ export default function AdminServicios() {
   const [categoryName, setCategoryName] = useState('')
   const [categoryDesc, setCategoryDesc] = useState('')
   const [categoryImage, setCategoryImage] = useState('')
+
+  // Las especialistas y Admin de Productos NO gestionan servicios
+  if (currentUserRole === 'SPECIALIST') {
+    return <Navigate to="/admin/agenda" replace />
+  }
+  if (currentUserRole === 'ADMIN_PRODUCTOS') {
+    return <Navigate to="/admin/productos" replace />
+  }
 
   // ----------------------------------------------------
   // SERVICE MODAL HANDLERS

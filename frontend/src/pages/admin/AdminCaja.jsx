@@ -74,21 +74,27 @@ export default function AdminCaja() {
   const [resolutionReason, setResolutionReason] = useState('')
   const [resolvedBy, setResolvedBy] = useState(teamMembers[0]?.name || 'Administración')
 
-  // Date helpers
+  // Date helpers en hora local (Colombia)
   const now = new Date()
-  const todayStr = now.toISOString().split('T')[0]
+  const todayStr = getLocalDateString(now)
 
   const weekStart = new Date(now)
-  weekStart.setDate(now.getDate() - now.getDay())
-  const weekStartStr = weekStart.toISOString().split('T')[0]
+  const daysFromMonday = (now.getDay() + 6) % 7
+  weekStart.setDate(now.getDate() - daysFromMonday)
+  const weekStartStr = getLocalDateString(weekStart)
 
   const monthStartStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
 
-  // Period filter helper
-  const filterByPeriod = (list, startStr) => list.filter(t => t.date >= startStr)
+  // Period filter helper normalizando fechas ISO vs YYYY-MM-DD
+  const normalizeTxDate = (t) => (
+    typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date)
+      ? t.date
+      : getLocalDateString(t.date)
+  )
+  const filterByPeriod = (list, startStr) => list.filter(t => normalizeTxDate(t) >= startStr)
 
   // TODAY
-  const todayTx = transactions.filter(t => t.date === todayStr)
+  const todayTx = transactions.filter(t => normalizeTxDate(t) === todayStr)
   const todayInflows = todayTx.filter(t => t.type === 'Ingreso').reduce((a, t) => a + t.amount, 0)
   const todayOutflows = todayTx.filter(t => t.type === 'Egreso').reduce((a, t) => a + t.amount, 0)
   const todayNet = todayInflows - todayOutflows
@@ -140,7 +146,7 @@ export default function AdminCaja() {
       description,
       category,
       paymentMethod,
-      date: new Date().toISOString().split('T')[0]
+      date: getLocalDateString()
     })
 
     setAmount('')

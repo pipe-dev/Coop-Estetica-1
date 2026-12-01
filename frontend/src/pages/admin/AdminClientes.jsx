@@ -4,6 +4,7 @@ import { Users, Phone, Plus, Search, Calendar, DollarSign, FileText, Star, Clock
 import { FaWhatsapp } from 'react-icons/fa6'
 import { useAdmin } from '../../context/AdminContext'
 import { exportClientsDirectory } from '../../utils/exportUtils'
+import { getLocalDateString } from '../../utils/currencyUtils'
 import styles from './AdminClientes.module.css'
 
 export default function AdminClientes() {
@@ -18,7 +19,7 @@ export default function AdminClientes() {
   const [email, setEmail] = useState('')
   const [notes, setNotes] = useState('')
 
-  const todayStr = new Date().toISOString().split('T')[0]
+  const todayStr = getLocalDateString()
 
   // Calculate stats for each client
   const enrichedClients = clients.map(client => {

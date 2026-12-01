@@ -10,12 +10,14 @@ export class ConfigNegocioService {
   private configCache: { data: any; timestamp: number } | null = null;
   private membershipsCache: { data: any[]; timestamp: number } | null = null;
   private closedDatesCache: { data: any[]; timestamp: number } | null = null;
+  private announcementsCache: { data: any[]; timestamp: number } | null = null;
   private readonly CACHE_TTL_MS = 60 * 1000;
 
   private invalidateCache() {
     this.configCache = null;
     this.membershipsCache = null;
     this.closedDatesCache = null;
+    this.announcementsCache = null;
   }
 
   // ----------------------------------------------------
@@ -80,7 +82,8 @@ export class ConfigNegocioService {
     // Sanitización: prevenir inyección o manipulación directa de hash
     const { id, masterPinHash, ...cleanData } = data;
     if (cleanData.masterPin && typeof cleanData.masterPin === 'string') {
-      cleanData.masterPinHash = await bcrypt.hash(cleanData.masterPin.trim(), 10);
+      cleanData.masterPin = cleanData.masterPin.trim();
+      cleanData.masterPinHash = await bcrypt.hash(cleanData.masterPin, 10);
     }
     if (cleanData.servicesAdminPin && !cleanData.adminPin) {
       cleanData.adminPin = cleanData.servicesAdminPin;
@@ -186,5 +189,56 @@ export class ConfigNegocioService {
     return this.prisma.closedDate.delete({
       where: { id },
     });
+  }
+
+  // ----------------------------------------------------
+  // ANUNCIOS & PROMOCIONES WEB (ADMIN PRODUCTOS / DUEÑA)
+  // ----------------------------------------------------
+  async getAllAnnouncements(onlyActive = true) {
+    if (onlyActive) {
+      const now = Date.now();
+      if (this.announcementsCache && now - this.announcementsCache.timestamp < this.CACHE_TTL_MS) {
+        return this.announcementsCache.data;
+      }
+    }
+
+    const data = await this.prisma.announcement.findMany({
+      where: onlyActive ? { active: true } : {},
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (onlyActive) {
+      this.announcementsCache = { data, timestamp: Date.now() };
+    }
+    return data;
+  }
+
+  async createAnnouncement(data: { title: string; description: string; image?: string; linkUrl?: string; date?: string }) {
+    this.invalidateCache();
+    return this.prisma.announcement.create({
+      data: {
+        title: String(data.title || '').trim(),
+        description: String(data.description || '').trim(),
+        image: data.image || null,
+        linkUrl: data.linkUrl || null,
+        date: data.date || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }),
+        active: true,
+      },
+    });
+  }
+
+  async toggleAnnouncement(id: string) {
+    this.invalidateCache();
+    const current = await this.prisma.announcement.findUnique({ where: { id } });
+    if (!current) return null;
+    return this.prisma.announcement.update({
+      where: { id },
+      data: { active: !current.active },
+    });
+  }
+
+  async deleteAnnouncement(id: string) {
+    this.invalidateCache();
+    return this.prisma.announcement.delete({ where: { id } });
   }
 }

@@ -2,14 +2,16 @@ name: Keep Alive Supabase & Backend
 
 on:
   schedule:
-    # 1 sola vez al día a las 7:00 AM hora Colombia (12:00 UTC)
-    - cron: '0 12 * * *'
+    # Dos veces al día (7:00 AM y 6:00 PM hora Colombia) para evitar pausas por inactividad
+    - cron: '0 12,23 * * *'
   workflow_dispatch:
 
 jobs:
   ping-keep-alive:
     runs-on: ubuntu-latest
     steps:
-      - name: Despertar backend y base de datos
+      - name: Despertar backend y verificar consulta real a Supabase
         run: |
-          curl -s -o /dev/null -w "Estado: %{http_code}\n" https://coop-estetica-1-backe.onrender.com/api/products
+          curl -sf --retry 4 --retry-delay 15 --retry-all-errors --max-time 90 \
+            https://coop-estetica-1-backe.onrender.com/api/health
+          echo ""

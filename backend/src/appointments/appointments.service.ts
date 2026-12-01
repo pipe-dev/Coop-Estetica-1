@@ -46,10 +46,33 @@ export class AppointmentsService {
     return `${h}:${m.toString().padStart(2, '0')} ${ampm}`;
   }
 
+  private getExistingAppointmentDuration(app: any): number {
+    if (app?.duration && Number(app.duration) > 0) {
+      return Number(app.duration);
+    }
+    if (app?.time && typeof app.time === 'string' && app.time.includes('-')) {
+      const [startStr, endStr] = app.time.split('-').map((s: string) => s.trim());
+      if (startStr && endStr) {
+        const startMins = this.parseTimeToMinutes(startStr);
+        const endMins = this.parseTimeToMinutes(endStr);
+        if (endMins > startMins) return endMins - startMins;
+      }
+    }
+    return 60;
+  }
+
   // ----------------------------------------------------
   // DISPONIBILIDAD EN BLOQUE CONTINUO & AUTO-ASIGNACIÓN
   // ----------------------------------------------------
   async getAvailability(date: string, durationMinutes = 60, specialistId?: string) {
+    // Verificar si el día está cerrado (festivo, vacaciones o cierre administrativo)
+    if (date && typeof (this.prisma as any).closedDate?.findUnique === 'function') {
+      const closedDay = await this.prisma.closedDate.findUnique({ where: { date } });
+      if (closedDay) {
+        return { availableSlots: [], suggestedSpecialistId: null, closed: true, reason: closedDay.reason };
+      }
+    }
+
     const allSpecialists = await this.prisma.teamMember.findMany({
       where: { active: true },
     });
@@ -84,7 +107,7 @@ export class AppointmentsService {
         const specApps = existingAppointments.filter(a => a.specialistId === spec.id);
         const hasCollision = specApps.some(app => {
           const appStart = this.parseTimeToMinutes(app.time);
-          const appEnd = appStart + 60; // 60 min de duración por defecto en cita existente
+          const appEnd = appStart + this.getExistingAppointmentDuration(app);
           return Math.max(current, appStart) < Math.min(slotEnd, appEnd);
         });
         return !hasCollision;
@@ -140,6 +163,14 @@ export class AppointmentsService {
     }
     if (!cleanPhone || cleanPhone.length < 7) {
       throw new BadRequestException('Por favor proporciona un número de teléfono válido.');
+    }
+
+    // Verificar si la fecha está marcada como cerrada en el calendario
+    if (data.date && typeof (this.prisma as any).closedDate?.findUnique === 'function') {
+      const closedDay = await this.prisma.closedDate.findUnique({ where: { date: data.date } });
+      if (closedDay) {
+        throw new BadRequestException(`No es posible agendar el ${data.date}: ${closedDay.reason}.`);
+      }
     }
 
     // 1. Validate services (Single or Multiple)
@@ -207,7 +238,7 @@ export class AppointmentsService {
 
     const hasCollision = existingApps.some(app => {
       const appStartMins = this.parseTimeToMinutes(app.time);
-      const appEndMins = appStartMins + 60; // 60 min por cita existente
+      const appEndMins = appStartMins + this.getExistingAppointmentDuration(app);
       return Math.max(newStartMins, appStartMins) < Math.min(newEndMins, appEndMins);
     });
 
@@ -234,6 +265,8 @@ export class AppointmentsService {
       },
     });
 
+    const totalSupplyCost = targetServices.reduce((sum, s) => sum + (Number(s.supplyCost) || 0), 0);
+
     const appointment = await this.prisma.appointment.create({
       data: {
         clientName: cleanName,
@@ -246,8 +279,13 @@ export class AppointmentsService {
         specialistName: specialist.name,
         date: data.date,
         time: data.time,
+        duration: combinedDuration,
+        isBlocked: false,
         price: combinedPrice,
+        supplyCost: totalSupplyCost,
+        commissionRate: commissionPercent,
         commissionAmount: netCommission,
+        aestheticAmount: combinedPrice - netCommission,
         status: 'Reservada',
       },
     });
@@ -623,7 +661,17 @@ export class AppointmentsService {
     const appointments = await this.prisma.appointment.findMany({
       where: whereClause,
       include: {
-        service: { select: { id: true, name: true, duration: true, price: true } },
+        service: {
+          select: {
+            id: true,
+            name: true,
+            duration: true,
+            price: true,
+            supplyCost: true,
+            categoryId: true,
+            category: { select: { id: true, name: true } },
+          },
+        },
         specialist: { select: { id: true, name: true, role: true, color: true } },
       },
       orderBy: [{ date: 'asc' }, { time: 'asc' }],
@@ -676,8 +724,13 @@ export class AppointmentsService {
     const app = await this.prisma.appointment.findUnique({ where: { id } });
     if (!app) throw new NotFoundException('Cita no encontrada.');
 
-    if (user?.role === 'SPECIALIST' && (!user.teamMemberId || app.specialistId !== user.teamMemberId)) {
-      throw new ForbiddenException('Acceso denegado: No estás autorizada para modificar citas de otra especialista.');
+    if (user?.role === 'SPECIALIST') {
+      if (user.teamMemberId && app.specialistId !== user.teamMemberId) {
+        throw new ForbiddenException('Acceso denegado: No estás autorizada para modificar citas de otra especialista.');
+      }
+      if (newStatus !== 'En Atención') {
+        throw new ForbiddenException('Las especialistas solo pueden iniciar atención en su turno; los cobros los registra administración.');
+      }
     }
 
     const dataToUpdate: any = { status: newStatus };
@@ -701,6 +754,83 @@ export class AppointmentsService {
       where: { id },
       data: dataToUpdate,
     });
+  }
+
+  async blockSlot(data: {
+    specialistId: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+    reason?: string;
+    notes?: string;
+  }) {
+    const specialist = await this.prisma.teamMember.findUnique({
+      where: { id: data.specialistId },
+    });
+    if (!specialist) {
+      throw new NotFoundException('Especialista no encontrada.');
+    }
+
+    const startMins = this.parseTimeToMinutes(data.startTime);
+    const endMins = this.parseTimeToMinutes(data.endTime);
+    const duration = endMins > startMins ? endMins - startMins : 60;
+    const finalReason = sanitizeString(data.reason || 'Permiso / Almuerzo', 80);
+    const cleanNotes = data.notes ? sanitizeString(data.notes, 300) : 'Bloqueo de Horario';
+
+    return this.prisma.appointment.create({
+      data: {
+        clientName: `🚫 Espacio Bloqueado (${finalReason})`,
+        clientPhone: 'N/A',
+        serviceId: null,
+        serviceName: `[${finalReason}] ${cleanNotes}`,
+        specialistId: specialist.id,
+        specialistName: specialist.name,
+        date: data.date,
+        time: `${data.startTime} - ${data.endTime}`,
+        duration,
+        isBlocked: true,
+        price: 0,
+        commissionAmount: 0,
+        supplyCost: 0,
+        aestheticAmount: 0,
+        status: 'Bloqueado',
+      },
+    });
+  }
+
+  async updateAppointment(id: string, data: any) {
+    const exists = await this.prisma.appointment.findUnique({ where: { id } });
+    if (!exists) throw new NotFoundException('Cita no encontrada.');
+
+    const updatePayload: any = {};
+    if (data.clientName !== undefined) updatePayload.clientName = sanitizeString(data.clientName, 120);
+    if (data.clientPhone !== undefined) updatePayload.clientPhone = String(data.clientPhone);
+    if (data.serviceId !== undefined) updatePayload.serviceId = data.serviceId || null;
+    if (data.serviceName !== undefined) updatePayload.serviceName = sanitizeString(data.serviceName, 180);
+    if (data.specialistId !== undefined) updatePayload.specialistId = data.specialistId;
+    if (data.specialistName !== undefined) updatePayload.specialistName = sanitizeString(data.specialistName, 100);
+    if (data.date !== undefined) updatePayload.date = data.date;
+    if (data.time !== undefined) {
+      updatePayload.time = data.time;
+      if (exists.isBlocked && typeof data.time === 'string' && data.time.includes('-')) {
+        const [s, e] = data.time.split('-').map((x: string) => x.trim());
+        const d = this.parseTimeToMinutes(e) - this.parseTimeToMinutes(s);
+        if (d > 0) updatePayload.duration = d;
+      }
+    }
+    if (data.price !== undefined) updatePayload.price = Number(data.price) || 0;
+    if (data.status !== undefined) updatePayload.status = data.status;
+
+    return this.prisma.appointment.update({
+      where: { id },
+      data: updatePayload,
+    });
+  }
+
+  async deleteAppointment(id: string) {
+    const exists = await this.prisma.appointment.findUnique({ where: { id } });
+    if (!exists) throw new NotFoundException('Cita no encontrada.');
+    return this.prisma.appointment.delete({ where: { id } });
   }
 
   async cancelAppointment(id: string, cancelData: { reason?: string; details?: string; canceledBy?: string }, user?: any) {

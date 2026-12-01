@@ -26,8 +26,8 @@ export class TelemetryController {
   ) {}
 
   private ensureNotSpecialist(req: any) {
-    if (req.user?.role === 'SPECIALIST') {
-      throw new ForbiddenException('Acceso denegado: Las especialistas no tienen autorización para consultar la consola de telemetría.');
+    if (req.user?.role !== 'OWNER') {
+      throw new ForbiddenException('Acceso denegado: La consola de telemetría es exclusiva para la Propietaria (CEO).');
     }
   }
 

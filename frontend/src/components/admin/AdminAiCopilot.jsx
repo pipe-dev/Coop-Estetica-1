@@ -18,6 +18,8 @@ import {
 } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
 import { sendChatMessageToCopilot, cleanAndNormalizeVoiceText } from '../../services/aiCopilotService'
+import { authFetch, getApiBaseUrl } from '../../services/api'
+import { getLocalDateString } from '../../utils/currencyUtils'
 import styles from './AdminAiCopilot.module.css'
 
 /**
@@ -349,11 +351,6 @@ export default function AdminAiCopilot() {
     refreshData
   } = adminState
 
-  // Restricción de seguridad por rol: ÚNICAMENTE visible y accesible para la Dueña (OWNER)
-  if (currentUserRole !== 'OWNER') {
-    return null
-  }
-
   const [isOpen, setIsOpen] = useState(() => {
     try {
       return sessionStorage.getItem('spa_copilot_is_open') === 'true'
@@ -470,7 +467,7 @@ export default function AdminAiCopilot() {
   }
 
   // Reproducir mensaje con la voz oficial estandarizada: Microsoft Catalina Online (Natural) a 1.0x
-  const speakMessage = (content, index) => {
+  const speakMessage = async (content, index) => {
     // Si ya está hablando este mensaje específico, alternar (detener)
     if (speakingMessageIndex === index) {
       stopSpeaking()
@@ -530,11 +527,23 @@ export default function AdminAiCopilot() {
       }
       const audio = audioRef.current
       if (audio) {
-        audio.src = `/api/ai/tts?text=${encodeURIComponent(textToSpeak)}&voice=es-CL-CatalinaNeural`
+        const ttsUrl = `${getApiBaseUrl()}/ai/tts?text=${encodeURIComponent(textToSpeak)}&voice=es-CL-CatalinaNeural`
+        const res = await authFetch(ttsUrl)
+        if (!res.ok) {
+          setSpeakingMessageIndex(null)
+          return
+        }
+        const audioBlob = await res.blob()
+        const objectUrl = URL.createObjectURL(audioBlob)
+        audio.src = objectUrl
         audio.playbackRate = 1.0
         audio.onplay = () => setSpeakingMessageIndex(index)
-        audio.onended = () => setSpeakingMessageIndex(null)
+        audio.onended = () => {
+          URL.revokeObjectURL(objectUrl)
+          setSpeakingMessageIndex(null)
+        }
         audio.onerror = (e) => {
+          URL.revokeObjectURL(objectUrl)
           console.warn('Error en streaming cloud TTS:', e)
           setSpeakingMessageIndex(null)
         }
@@ -827,7 +836,7 @@ export default function AdminAiCopilot() {
           serviceName: matchedSrv.name,
           specialistId: matchedSp.id,
           specialistName: matchedSp.name,
-          date: data.date || new Date().toISOString().split('T')[0],
+          date: data.date || getLocalDateString(),
           time: data.time || '10:00 AM',
           price: matchedSrv.price || 0,
           status: 'Reservada'
@@ -967,6 +976,11 @@ export default function AdminAiCopilot() {
     try {
       localStorage.removeItem('spa_copilot_chat_history')
     } catch (e) {}
+  }
+
+  // Restricción de seguridad por rol: ÚNICAMENTE visible y accesible para la Dueña (OWNER)
+  if (currentUserRole !== 'OWNER') {
+    return null
   }
 
   return (

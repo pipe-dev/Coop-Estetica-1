@@ -14,9 +14,11 @@ datasource db {
 // 1. ROLES & USUARIOS DEL SISTEMA
 // ----------------------------------------------------
 enum Role {
-  OWNER       // Dueña: Acceso total y autorización de cambios críticos
-  ADMIN       // Administradora: Operación diaria completa, sin cambios críticos
-  SPECIALIST  // Especialista: Visualización exclusiva de su agenda y monto neto
+  OWNER           // Dueña: Acceso total y autorización de cambios críticos
+  ADMIN           // Administradora legacy
+  ADMIN_SERVICIOS // Administrador de Servicios: Citas, especialistas, caja, categorías, recordatorios
+  ADMIN_PRODUCTOS // Administrador de Productos: Catálogo, inventario y anuncios web
+  SPECIALIST      // Especialista: Visualización exclusiva de su agenda y monto neto
 }
 
 model User {
@@ -166,10 +168,10 @@ model Appointment {
   clientEmail      String?
   
   clientId         String?
-  client           Client?     @relation(fields: [clientId], references: [id])
+  client           Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
 
-  serviceId        String
-  service          Service     @relation(fields: [serviceId], references: [id])
+  serviceId        String?
+  service          Service?    @relation(fields: [serviceId], references: [id], onDelete: SetNull)
   serviceName      String
 
   specialistId     String
@@ -178,6 +180,8 @@ model Appointment {
 
   date             String      // YYYY-MM-DD
   time             String      // HH:mm AM/PM
+  duration         Int?        @default(60) // Duración total en minutos (incluye multi-servicio)
+  isBlocked        Boolean?    @default(false) // Marca bloqueos horarios de especialistas
   price            Float       // Valor bruto del servicio en COP
   commissionAmount Float       // Monto NETO que le corresponde a la especialista
   commissionRate   Float?      // Porcentaje acordado
@@ -327,5 +331,20 @@ model SystemLog {
   @@index([level])
   @@index([source])
   @@index([timestamp])
+}
+
+// ----------------------------------------------------
+// 15. ANUNCIOS & PROMOCIONES WEB (ADMIN PRODUCTOS / DUEÑA)
+// ----------------------------------------------------
+model Announcement {
+  id          String   @id @default(uuid())
+  title       String
+  description String
+  image       String?
+  linkUrl     String?
+  active      Boolean  @default(true)
+  date        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 

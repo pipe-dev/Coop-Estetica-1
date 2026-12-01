@@ -132,8 +132,12 @@ export default function AdminAgenda() {
       date: selectedDate,
       time: `${blockStartTime} - ${blockEndTime}`,
       price: 0,
-      status: 'Cancelada',
-      isBlockedSlot: true
+      status: 'Bloqueado',
+      isBlockedSlot: true,
+      blockStartTime,
+      blockEndTime,
+      blockReason: finalReason,
+      blockNotes
     })
 
     setShowBlockModal(false)

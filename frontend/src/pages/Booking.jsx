@@ -253,15 +253,18 @@ function Booking() {
     }
 
     try {
-      // 1. Registro directo en la Base de Datos
+      // 1. Registro directo en la Base de Datos (sin duplicar en AdminContext)
       const serverResult = await api.bookAppointment(payload)
 
-      // 2. Guardar en el estado local si se confirmó la reserva
-      addAppointment({
-        id: serverResult?.id || `app-${Date.now()}`,
-        ...payload,
-        status: 'Reservada'
-      })
+      // 2. Guardar en el estado local tras confirmar la reserva en servidor
+      addAppointment(
+        {
+          id: serverResult?.id || `app-${Date.now()}`,
+          ...payload,
+          status: 'Reservada'
+        },
+        { skipApi: true }
+      )
 
       setConfirmedData({
         ...payload,

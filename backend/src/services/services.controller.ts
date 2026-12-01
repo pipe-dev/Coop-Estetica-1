@@ -29,28 +29,28 @@ export class ServicesController {
   // ADMIN CATEGORIES (Protected)
   // ----------------------------------------------------
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Get('admin/categories')
   async getAdminCategories() {
     return this.servicesService.getAllCategories(true);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Post('admin/categories')
   async createCategory(@Body() body: { name: string; description?: string; image?: string; order?: number }) {
     return this.servicesService.createCategory(body);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Put('admin/categories/:id')
   async updateCategory(@Param('id') id: string, @Body() body: any) {
     return this.servicesService.updateCategory(id, body);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Delete('admin/categories/:id')
   async deleteCategory(@Param('id') id: string) {
     return this.servicesService.deleteCategory(id);
@@ -60,35 +60,35 @@ export class ServicesController {
   // ADMIN SERVICES (Protected)
   // ----------------------------------------------------
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Get('admin/services')
   async getAdminServices() {
     return this.servicesService.getAllServices(true);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Post('admin/services')
   async createService(@Body() body: any) {
     return this.servicesService.createService(body);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Put('admin/services/:id')
   async updateService(@Param('id') id: string, @Body() body: any) {
     return this.servicesService.updateService(id, body);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Patch('admin/services/:id/toggle')
   async toggleService(@Param('id') id: string) {
     return this.servicesService.toggleServiceActive(id);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Delete('admin/services/:id')
   async deleteService(@Param('id') id: string) {
     return this.servicesService.deleteService(id);

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react'
 import { Calendar, DollarSign, TrendingDown, BookOpen, Printer, Sparkles } from 'lucide-react'
 import { useAdmin } from '../../../context/AdminContext'
 import api from '../../../services/api'
-import { formatCOP } from '../../../utils/currencyUtils'
+import { formatCOP, getLocalDateString } from '../../../utils/currencyUtils'
 import styles from './LibroMensualView.module.css'
 
 const MONTH_NAMES = [
@@ -51,7 +51,9 @@ export default function LibroMensualView() {
       const dayStr = `${selectedYear}-${monthStr}-${String(d).padStart(2, '0')}`
       const dayApps = appointments.filter(a => a.date === dayStr && a.status !== 'Cancelada')
       const dayTx = transactions.filter(t => {
-        const txDate = typeof t.date === 'string' ? t.date.slice(0, 10) : new Date(t.date).toISOString().slice(0, 10)
+        const txDate = typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date)
+          ? t.date
+          : getLocalDateString(t.date)
         return txDate === dayStr
       })
 

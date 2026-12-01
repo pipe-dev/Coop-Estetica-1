@@ -19,5 +19,26 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       await this.$disconnect();
     } catch (e) {}
   }
+
+  /** Ejecuta un ping SQL ligero para mantener Supabase activo y verificar salud real de conexión */
+  async ping(): Promise<{ ok: boolean; latencyMs: number; error?: string }> {
+    const start = Date.now();
+    try {
+      await this.$queryRaw`SELECT 1`;
+      return { ok: true, latencyMs: Date.now() - start };
+    } catch (err: any) {
+      try {
+        await this.$connect();
+        await this.$queryRaw`SELECT 1`;
+        return { ok: true, latencyMs: Date.now() - start };
+      } catch (retryErr: any) {
+        return {
+          ok: false,
+          latencyMs: Date.now() - start,
+          error: retryErr?.message || err?.message || 'Database unreachable',
+        };
+      }
+    }
+  }
 }
 

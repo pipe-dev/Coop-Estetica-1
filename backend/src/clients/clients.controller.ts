@@ -1,8 +1,11 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards, Request, ForbiddenException } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards } from '@nestjs/common';
 import { ClientsService } from './clients.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
 @Controller('api')
 export class ClientsController {
   constructor(private readonly clientsService: ClientsService) {}
@@ -28,10 +31,7 @@ export class ClientsController {
   }
 
   @Delete('clients/:id')
-  async deleteClient(@Param('id') id: string, @Request() req: any) {
-    if (req.user?.role === 'SPECIALIST') {
-      throw new ForbiddenException('Acceso denegado: Las especialistas no tienen autorización para eliminar fichas de clientas.');
-    }
+  async deleteClient(@Param('id') id: string) {
     return this.clientsService.deleteClient(id);
   }
 }

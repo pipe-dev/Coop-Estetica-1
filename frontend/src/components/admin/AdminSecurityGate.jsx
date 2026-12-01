@@ -12,7 +12,8 @@ export default function AdminSecurityGate({ children }) {
     currentSpecialistId,
     setCurrentSpecialistId,
     businessConfig,
-    teamMembers
+    teamMembers,
+    refreshData
   } = useAdmin()
 
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
@@ -78,6 +79,7 @@ export default function AdminSecurityGate({ children }) {
         } catch (e) {}
         setIsAuthenticated(true)
         setIsSubmitting(false)
+        if (refreshData) setTimeout(() => refreshData(), 50)
         return
       }
 
@@ -106,6 +108,7 @@ export default function AdminSecurityGate({ children }) {
         } catch (e) {}
         setIsAuthenticated(true)
         setIsSubmitting(false)
+        if (refreshData) setTimeout(() => refreshData(), 50)
         return
       } else if (input === expectedServicesAdmin || input === '111111' || input === '123456') {
         setCurrentUserRole('ADMIN_SERVICIOS')
@@ -120,6 +123,7 @@ export default function AdminSecurityGate({ children }) {
         } catch (e) {}
         setIsAuthenticated(true)
         setIsSubmitting(false)
+        if (refreshData) setTimeout(() => refreshData(), 50)
         return
       } else if (input === expectedProductsAdmin || input === '222222') {
         setCurrentUserRole('ADMIN_PRODUCTOS')
@@ -134,6 +138,7 @@ export default function AdminSecurityGate({ children }) {
         } catch (e) {}
         setIsAuthenticated(true)
         setIsSubmitting(false)
+        if (refreshData) setTimeout(() => refreshData(), 50)
         return
       } else if (input === expectedSpecialist || input === '777777') {
         const fallbackToken = 'local-spec-token-' + Date.now()
@@ -162,6 +167,7 @@ export default function AdminSecurityGate({ children }) {
         } catch (e) {}
         setIsAuthenticated(true)
         setIsSubmitting(false)
+        if (refreshData) setTimeout(() => refreshData(), 50)
         return
       } else if (input === '111111' || input === '123456' || input === (businessConfig?.servicesAdminPin || '111111')) {
         setCurrentUserRole('ADMIN_SERVICIOS')
@@ -176,6 +182,7 @@ export default function AdminSecurityGate({ children }) {
         } catch (e) {}
         setIsAuthenticated(true)
         setIsSubmitting(false)
+        if (refreshData) setTimeout(() => refreshData(), 50)
         return
       } else if (input === '222222' || input === (businessConfig?.productsAdminPin || '222222')) {
         setCurrentUserRole('ADMIN_PRODUCTOS')
@@ -190,6 +197,7 @@ export default function AdminSecurityGate({ children }) {
         } catch (e) {}
         setIsAuthenticated(true)
         setIsSubmitting(false)
+        if (refreshData) setTimeout(() => refreshData(), 50)
         return
       } else if (input === '777777' || input === (businessConfig?.specialistPin || '777777')) {
         const fallbackToken = 'local-spec-token-' + Date.now()
@@ -222,6 +230,7 @@ export default function AdminSecurityGate({ children }) {
     } catch (e) {}
     setIsAuthenticated(true)
     setPendingSpecialistSelect(false)
+    if (refreshData) setTimeout(() => refreshData(), 50)
   }
 
   const handlePresetSelect = (roleKey) => {

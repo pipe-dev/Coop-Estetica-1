@@ -5,8 +5,6 @@ import { formatCOP, getLocalDateString } from '../../utils/currencyUtils'
 import styles from './ExecutiveAnalyticsModal.module.css'
 
 export default function ExecutiveAnalyticsModal({ cardType, onClose, transactions = [], appointments = [] }) {
-  if (!cardType) return null
-
   // Determine initial mode and period
   const rawType = typeof cardType === 'string' ? cardType : cardType?.type || 'ingresos'
   let initialPeriod = 'all'
@@ -30,6 +28,8 @@ export default function ExecutiveAnalyticsModal({ cardType, onClose, transaction
   }
 
   const [activePeriod, setActivePeriod] = useState(initialPeriod)
+
+  if (!cardType) return null
 
   // Dates calculation
   const todayStr = getLocalDateString()

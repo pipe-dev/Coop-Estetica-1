@@ -61,7 +61,9 @@ export default function PlanillaDiariaView() {
   const fallbackMatrix = useMemo(() => {
     const dayApps = appointments.filter(a => a.date === selectedDate && a.status !== 'Cancelada')
     const dayTx = transactions.filter(t => {
-      const d = typeof t.date === 'string' ? t.date.slice(0, 10) : new Date(t.date).toISOString().slice(0, 10)
+      const d = typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date)
+        ? t.date
+        : getLocalDateString(t.date)
       return d === selectedDate
     })
 
@@ -159,14 +161,22 @@ export default function PlanillaDiariaView() {
     return groups
   }, [rows])
 
-  // Handlers para gastos y anticipos
+  // Handlers para gastos y anticipos (sin duplicar petición al servidor)
   const handleCreateExpenseSubmit = async (e) => {
     e.preventDefault()
     const amt = parseCOPInput(expenseAmount)
     if (!amt || !expenseDesc) return
 
+    const saved = await api.createCashExpense({
+      amount: amt,
+      description: expenseDesc,
+      category: expenseCategory,
+      paymentMethod: 'Efectivo',
+      date: selectedDate
+    })
+
     const newTx = {
-      id: `tx-exp-${Date.now()}`,
+      id: saved?.id || `tx-exp-${Date.now()}`,
       type: 'Egreso',
       amount: amt,
       description: expenseDesc,
@@ -175,13 +185,7 @@ export default function PlanillaDiariaView() {
       date: selectedDate
     }
 
-    addTransaction(newTx)
-    await api.createCashExpense({
-      amount: amt,
-      description: expenseDesc,
-      category: expenseCategory,
-      paymentMethod: 'Efectivo'
-    })
+    addTransaction(newTx, { skipApi: true })
 
     setShowExpenseModal(false)
     setExpenseAmount('')
@@ -195,8 +199,16 @@ export default function PlanillaDiariaView() {
     const spec = specialists.find(s => s.id === advanceSpecId)
     if (!amt || !spec) return
 
+    const saved = await api.createCashAdvance({
+      specialistId: spec.id,
+      specialistName: spec.name,
+      amount: amt,
+      notes: advanceNotes,
+      date: selectedDate
+    })
+
     const newTx = {
-      id: `tx-adv-${Date.now()}`,
+      id: saved?.id || `tx-adv-${Date.now()}`,
       type: 'Egreso',
       amount: amt,
       description: advanceNotes ? `Anticipo a ${spec.name}: ${advanceNotes}` : `Anticipo de caja a ${spec.name}`,
@@ -207,13 +219,7 @@ export default function PlanillaDiariaView() {
       date: selectedDate
     }
 
-    addTransaction(newTx)
-    await api.createCashAdvance({
-      specialistId: spec.id,
-      specialistName: spec.name,
-      amount: amt,
-      notes: advanceNotes
-    })
+    addTransaction(newTx, { skipApi: true })
 
     setShowAdvanceModal(false)
     setAdvanceAmount('')

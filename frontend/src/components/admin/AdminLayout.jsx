@@ -61,6 +61,7 @@ export default function AdminLayout() {
   const [showSpecialistPickerModal, setShowSpecialistPickerModal] = useState(false)
 
   const { activeCashSession, currentUserRole, currentSpecialistId, setCurrentSpecialistId, teamMembers = [] } = useAdmin()
+  const isSpecialist = currentUserRole === 'SPECIALIST'
 
   const activeSpecialistObj = teamMembers.find(m => String(m.id) === String(currentSpecialistId)) || teamMembers[0]
 
@@ -81,7 +82,7 @@ export default function AdminLayout() {
         navigate('/admin/agenda', { replace: true })
       }
     } else if (currentUserRole === 'ADMIN_SERVICIOS') {
-      const allowedServicios = ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios']
+      const allowedServicios = ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/notificaciones']
       if (!allowedServicios.includes(location.pathname)) {
         navigate('/admin/agenda', { replace: true })
       }
@@ -116,7 +117,7 @@ export default function AdminLayout() {
       return item.path === '/admin/agenda' || item.path === '/admin/historial'
     }
     if (currentUserRole === 'ADMIN_SERVICIOS') {
-      return ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios'].includes(item.path)
+      return ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/notificaciones'].includes(item.path)
     }
     if (currentUserRole === 'ADMIN_PRODUCTOS') {
       return ['/admin', '/admin/productos', '/admin/notificaciones'].includes(item.path)
@@ -254,7 +255,11 @@ export default function AdminLayout() {
                 className={({ isActive }) => `${styles.sidebarLink} ${isActive ? styles.linkActive : ''}`}
               >
                 <item.icon size={18} />
-                <span>{item.fullLabel || item.label}</span>
+                <span>
+                  {item.path === '/admin/notificaciones' && currentUserRole === 'ADMIN_SERVICIOS'
+                    ? 'Recordatorios WhatsApp'
+                    : (item.fullLabel || item.label)}
+                </span>
               </NavLink>
             ))}
           </nav>

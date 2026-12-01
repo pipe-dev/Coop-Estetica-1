@@ -4,6 +4,7 @@ import { X, Gift, ShoppingCart } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import LiquidGlassIos26 from './LiquidGlassIos26';
 import Button from './Button';
+import { useAdmin } from '../../context/AdminContext';
 import styles from './AdManager.module.css';
 
 const AD_TIMEOUT_MS = 10000; // 10 seconds
@@ -49,11 +50,33 @@ const ADS_DATA = [
 ];
 
 const AdManager = () => {
+  const { notifications = [] } = useAdmin();
   const [isVisible, setIsVisible] = useState(false);
   const [hasSeenAd, setHasSeenAd] = useState(false);
   const [currentAdIndex, setCurrentAdIndex] = useState(0);
   const location = useLocation();
   const initialPath = useRef(location.pathname);
+
+  // Combinar anuncios activos creados desde el panel con los banners por defecto
+  const combinedAds = React.useMemo(() => {
+    const customActive = (notifications || [])
+      .filter(n => n.active && n.title)
+      .map(n => ({
+        id: n.id,
+        bgImage: n.image || '/images/service_hair.png',
+        title: <>{n.title}</>,
+        text: n.description || '',
+        buttons: [
+          {
+            label: 'VER PROMOCIONES',
+            icon: <ShoppingCart size={20} style={{ marginLeft: '10px' }} />,
+            href: n.linkUrl || '/tienda',
+            variant: 'primary'
+          }
+        ]
+      }));
+    return customActive.length > 0 ? [...customActive, ...ADS_DATA] : ADS_DATA;
+  }, [notifications]);
   
   // Timers and refs
   const inactivityTimer = useRef(null);
@@ -81,7 +104,7 @@ const AdManager = () => {
     isTriggered.current = true;
     
     // Pick random ad
-    const randomAd = Math.floor(Math.random() * ADS_DATA.length);
+    const randomAd = Math.floor(Math.random() * combinedAds.length);
     setCurrentAdIndex(randomAd);
     
     setIsVisible(true);
@@ -169,7 +192,7 @@ const AdManager = () => {
   };
 
   const handleManualOpen = () => {
-    const randomAd = Math.floor(Math.random() * ADS_DATA.length);
+    const randomAd = Math.floor(Math.random() * combinedAds.length);
     setCurrentAdIndex(randomAd);
     setIsVisible(true);
   };
@@ -184,7 +207,7 @@ const AdManager = () => {
     return () => { document.body.style.overflow = 'unset'; }
   }, [isVisible]);
 
-  const ad = ADS_DATA[currentAdIndex];
+  const ad = combinedAds[currentAdIndex % combinedAds.length] || ADS_DATA[0];
 
   return (
     <>

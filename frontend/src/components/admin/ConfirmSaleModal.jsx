@@ -6,18 +6,16 @@ import { formatCOPInput, parseCOPInput, getLocalDateString } from '../../utils/c
 import styles from './ConfirmSaleModal.module.css'
 
 export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
-  if (!appointment) return null
-
-  const totalPrice = appointment.price || 0
+  const totalPrice = appointment?.price || 0
   const [paymentMethod, setPaymentMethod] = useState('Efectivo')
   const [cashReceived, setCashReceived] = useState(formatCOPInput(totalPrice))
   const [notes, setNotes] = useState('')
   const [saleCompletedData, setSaleCompletedData] = useState(null)
 
   // Comisión Flexible de la Especialista
-  const defaultRate = appointment.commissionRate !== undefined 
+  const defaultRate = appointment?.commissionRate !== undefined 
     ? appointment.commissionRate 
-    : (appointment.specialistRate || 40)
+    : (appointment?.specialistRate || 40)
   
   const [commissionMode, setCommissionMode] = useState('percent') // 'percent' | 'amount'
   const [commissionRate, setCommissionRate] = useState(String(defaultRate))
@@ -25,10 +23,12 @@ export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
     formatCOPInput(Math.round((totalPrice * defaultRate) / 100))
   )
 
-  const defaultSupply = appointment.supplyCost !== undefined && appointment.supplyCost !== null
+  const defaultSupply = appointment?.supplyCost !== undefined && appointment?.supplyCost !== null
     ? appointment.supplyCost
-    : (appointment.service?.supplyCost || 0)
+    : (appointment?.service?.supplyCost || 0)
   const [supplyCost, setSupplyCost] = useState(formatCOPInput(defaultSupply))
+
+  if (!appointment) return null
   const parsedSupplyCost = parseCOPInput(supplyCost) || 0
 
   const parsedCommAmount = parseCOPInput(commissionAmount)

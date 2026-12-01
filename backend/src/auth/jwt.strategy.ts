@@ -28,12 +28,26 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         role: 'ADMIN',
       };
     }
+    if (payload.sub === 'staff-admin-servicios') {
+      return {
+        id: 'staff-admin-servicios',
+        name: payload.name || 'Administradora de Servicios',
+        role: 'ADMIN_SERVICIOS',
+      };
+    }
+    if (payload.sub === 'staff-admin-productos') {
+      return {
+        id: 'staff-admin-productos',
+        name: payload.name || 'Administrador de Productos',
+        role: 'ADMIN_PRODUCTOS',
+      };
+    }
     if (payload.sub === 'staff-specialist') {
       return {
         id: 'staff-specialist',
         name: payload.name || 'Especialista',
         role: 'SPECIALIST',
-        teamMemberId: payload.teamMemberId || '2',
+        teamMemberId: payload.teamMemberId || null,
       };
     }
 

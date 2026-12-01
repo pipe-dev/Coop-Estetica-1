@@ -8,6 +8,7 @@ import styles from './AdminNotificaciones.module.css'
 
 export default function AdminNotificaciones() {
   const {
+    currentUserRole,
     appointments = [],
     notifications = [],
     addNotification,
@@ -15,8 +16,21 @@ export default function AdminNotificaciones() {
     deleteNotification
   } = useAdmin()
 
+  const canViewReminders = ['OWNER', 'ADMIN', 'ADMIN_SERVICIOS'].includes(currentUserRole)
+  const canManageAnnouncements = ['OWNER', 'ADMIN', 'ADMIN_PRODUCTOS'].includes(currentUserRole)
+
   // Main Tabs: 'reminders' | 'announcements'
-  const [activeTab, setActiveTab] = useState('reminders')
+  const [activeTab, setActiveTab] = useState(() => (
+    currentUserRole === 'ADMIN_PRODUCTOS' ? 'announcements' : 'reminders'
+  ))
+
+  React.useEffect(() => {
+    if (currentUserRole === 'ADMIN_PRODUCTOS' && activeTab !== 'announcements') {
+      setActiveTab('announcements')
+    } else if (currentUserRole === 'ADMIN_SERVICIOS' && activeTab !== 'reminders') {
+      setActiveTab('reminders')
+    }
+  }, [currentUserRole, activeTab])
 
   // Reminders Sub-Filter: 'tomorrow' | 'today' | 'custom'
   const [reminderMode, setReminderMode] = useState('tomorrow')
@@ -161,31 +175,35 @@ Por favor responde a este mensaje con un *“CONFIRMO”* para asegurar tu espac
       <div className={styles.header}>
         {/* TOP TAB BUTTONS */}
         <div className={styles.tabSwitcher}>
-          <button
-            type="button"
-            className={`${styles.tabBtn} ${activeTab === 'reminders' ? styles.tabBtnActive : ''}`}
-            onClick={() => setActiveTab('reminders')}
-          >
-            <FaWhatsapp size={16} />
-            <span>Recordatorios WhatsApp</span>
-            {targetAppointments.length > 0 && (
-              <span className={styles.tabBadge}>{targetAppointments.length}</span>
-            )}
-          </button>
+          {canViewReminders && (
+            <button
+              type="button"
+              className={`${styles.tabBtn} ${activeTab === 'reminders' ? styles.tabBtnActive : ''}`}
+              onClick={() => setActiveTab('reminders')}
+            >
+              <FaWhatsapp size={16} />
+              <span>Recordatorios WhatsApp</span>
+              {targetAppointments.length > 0 && (
+                <span className={styles.tabBadge}>{targetAppointments.length}</span>
+              )}
+            </button>
+          )}
 
-          <button
-            type="button"
-            className={`${styles.tabBtn} ${activeTab === 'announcements' ? styles.tabBtnActive : ''}`}
-            onClick={() => setActiveTab('announcements')}
-          >
-            <Megaphone size={16} />
-            <span>Anuncios & Promociones</span>
-          </button>
+          {canManageAnnouncements && (
+            <button
+              type="button"
+              className={`${styles.tabBtn} ${activeTab === 'announcements' ? styles.tabBtnActive : ''}`}
+              onClick={() => setActiveTab('announcements')}
+            >
+              <Megaphone size={16} />
+              <span>Anuncios & Promociones</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* TAB 1: WHATSAPP REMINDERS DISPATCH CENTER */}
-      {activeTab === 'reminders' && (
+      {canViewReminders && activeTab === 'reminders' && (
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
@@ -342,7 +360,7 @@ Por favor responde a este mensaje con un *“CONFIRMO”* para asegurar tu espac
       )}
 
       {/* TAB 2: PUBLIC ANNOUNCEMENTS & BANNERS */}
-      {activeTab === 'announcements' && (
+      {canManageAnnouncements && activeTab === 'announcements' && (
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}

@@ -195,14 +195,16 @@ export function AdminProvider({ children }) {
         liveClosedDates, 
         liveCategories, 
         liveProducts, 
-        liveTeam
+        liveTeam,
+        livePublicAnnouncements
       ] = await Promise.all([
         api.getConfig(),
         api.getMemberships(),
         api.getClosedDates(),
         api.getCategories(),
         api.getProducts(),
-        api.getTeam()
+        api.getTeam(),
+        api.getAnnouncements ? api.getAnnouncements() : null
       ])
 
       if (liveConfig && !liveConfig.offline && !liveConfig.unauthenticated) {
@@ -213,22 +215,45 @@ export function AdminProvider({ children }) {
       if (liveClosedDates && Array.isArray(liveClosedDates)) setClosedDates(liveClosedDates)
       if (liveProducts && Array.isArray(liveProducts)) setProducts(liveProducts)
       if (liveTeam && Array.isArray(liveTeam)) setTeamMembers(liveTeam)
+      if (livePublicAnnouncements && Array.isArray(livePublicAnnouncements)) {
+        setNotifications(livePublicAnnouncements)
+      }
 
-      // 2. Datos administrativos (solo si el usuario ya se autenticó como administrador con su PIN)
+      // 2. Datos administrativos filtrados estrictamente según permisos del rol autenticado
       if (hasAuth) {
+        const activeRole = (
+          sessionStorage.getItem('spa_admin_role') ||
+          localStorage.getItem('spa_admin_current_role') ||
+          currentUserRole ||
+          'OWNER'
+        )
+        const activeSpecId = (
+          sessionStorage.getItem('spa_specialist_id') ||
+          localStorage.getItem('spa_admin_current_specialist_id') ||
+          currentSpecialistId ||
+          undefined
+        )
+
+        const isOwner = activeRole === 'OWNER'
+        const canReadOps = ['OWNER', 'ADMIN', 'ADMIN_SERVICIOS'].includes(activeRole)
+        const canReadApps = activeRole !== 'ADMIN_PRODUCTOS'
+        const canReadAnnouncements = ['OWNER', 'ADMIN', 'ADMIN_PRODUCTOS'].includes(activeRole)
+
         try {
           const [
             liveAdminConfig,
             liveClients,
             liveSessions,
             liveTxs,
-            liveApps
+            liveApps,
+            liveAdminAnnouncements
           ] = await Promise.all([
-            api.getAdminConfig ? api.getAdminConfig() : null,
-            api.getClients ? api.getClients() : null,
-            api.getCashSessions ? api.getCashSessions() : null,
-            api.getCashTransactions ? api.getCashTransactions() : null,
-            api.getAppointments ? api.getAppointments() : null
+            isOwner && api.getAdminConfig ? api.getAdminConfig() : null,
+            canReadOps && api.getClients ? api.getClients() : null,
+            canReadOps && api.getCashSessions ? api.getCashSessions() : null,
+            canReadOps && api.getCashTransactions ? api.getCashTransactions() : null,
+            canReadApps && api.getAppointments ? api.getAppointments(undefined, activeRole, activeSpecId) : null,
+            canReadAnnouncements && api.getAdminAnnouncements ? api.getAdminAnnouncements() : null
           ])
 
           if (liveAdminConfig && !liveAdminConfig.offline && !liveAdminConfig.unauthenticated) {
@@ -239,6 +264,9 @@ export function AdminProvider({ children }) {
           if (liveTxs && Array.isArray(liveTxs)) setTransactions(liveTxs)
           if (liveApps && liveApps.appointments && Array.isArray(liveApps.appointments)) {
             setAppointments(liveApps.appointments)
+          }
+          if (liveAdminAnnouncements && Array.isArray(liveAdminAnnouncements)) {
+            setNotifications(liveAdminAnnouncements)
           }
         } catch (adminErr) {
           console.warn('Sincronización administrativa en espera:', adminErr)
@@ -372,15 +400,19 @@ export function AdminProvider({ children }) {
   // ----------------------------------------------------
   // GESTIÓN DE CATEGORÍAS & SERVICIOS (CMS)
   // ----------------------------------------------------
-  const addCategory = (categoryData) => {
+  const addCategory = async (categoryData) => {
+    const tempId = categoryData.id || `cat-${Date.now()}`
     const newCat = {
-      id: categoryData.id || `cat-${Date.now()}`,
+      id: tempId,
       services: [],
       active: true,
       ...categoryData
     }
     setServiceCategories(prev => [...prev, newCat])
-    api.createCategory(categoryData)
+    const saved = await api.createCategory(categoryData)
+    if (saved && saved.id) {
+      setServiceCategories(prev => prev.map(c => c.id === tempId ? { ...c, ...saved, services: c.services || [] } : c))
+    }
   }
 
   const updateCategory = (id, updatedData) => {
@@ -393,9 +425,10 @@ export function AdminProvider({ children }) {
     api.deleteCategory(id)
   }
 
-  const addService = (categoryId, serviceData) => {
+  const addService = async (categoryId, serviceData) => {
+    const tempId = serviceData.id || `srv-${Date.now()}`
     const newService = {
-      id: serviceData.id || `srv-${Date.now()}`,
+      id: tempId,
       active: true,
       ...serviceData
     }
@@ -409,7 +442,13 @@ export function AdminProvider({ children }) {
       }
       return cat
     }))
-    api.createService({ categoryId, ...serviceData })
+    const saved = await api.createService({ categoryId, ...serviceData })
+    if (saved && saved.id) {
+      setServiceCategories(prev => prev.map(cat => ({
+        ...cat,
+        services: (cat.services || []).map(s => s.id === tempId ? { ...s, ...saved } : s)
+      })))
+    }
   }
 
   const updateService = (serviceId, updatedData) => {
@@ -450,9 +489,10 @@ export function AdminProvider({ children }) {
   // ----------------------------------------------------
   // GESTIÓN DE PRODUCTOS & STOCK
   // ----------------------------------------------------
-  const addProduct = (productData) => {
+  const addProduct = async (productData) => {
+    const tempId = `prod-${Date.now()}`
     const newProduct = {
-      id: `prod-${Date.now()}`,
+      id: tempId,
       stock: 10,
       status: 'Disponible',
       rating: 5,
@@ -461,7 +501,10 @@ export function AdminProvider({ children }) {
       ...productData
     }
     setProducts(prev => [newProduct, ...prev])
-    api.createProduct(productData)
+    const saved = await api.createProduct(productData)
+    if (saved && saved.id) {
+      setProducts(prev => prev.map(p => p.id === tempId ? { ...p, ...saved } : p))
+    }
   }
 
   const updateProduct = (id, updatedData) => {
@@ -494,15 +537,19 @@ export function AdminProvider({ children }) {
   // ----------------------------------------------------
   // GESTIÓN DE EQUIPO
   // ----------------------------------------------------
-  const addTeamMember = (member) => {
+  const addTeamMember = async (member) => {
+    const tempId = member.id || `team-${Date.now()}`
     const newMember = {
-      id: `team-${Date.now()}`,
+      id: tempId,
       active: true,
       commissionRate: 45,
       ...member
     }
     setTeamMembers(prev => [...prev, newMember])
-    api.createTeamMember(member)
+    const saved = await api.createTeamMember(member)
+    if (saved && saved.id) {
+      setTeamMembers(prev => prev.map(m => m.id === tempId ? { ...m, ...saved } : m))
+    }
   }
 
   const updateTeamMember = (id, updated) => {
@@ -616,24 +663,44 @@ export function AdminProvider({ children }) {
   // ----------------------------------------------------
   // CITAS & AGENDAMIENTO
   // ----------------------------------------------------
-  const addAppointment = async (app) => {
+  const addAppointment = async (app, { skipApi = false } = {}) => {
     const specialist = teamMembers.find(t => t.id === app.specialistId)
     const rate = specialist?.commissionRate || 45
-    const netCommission = ((app.price || 0) * rate) / 100
+    const netCommission = app.isBlockedSlot ? 0 : ((app.price || 0) * rate) / 100
+    const tempId = app.id || `app-${Date.now()}`
 
-    setAppointments(prev => [{ ...app, commissionAmount: netCommission }, ...prev])
+    setAppointments(prev => [{ ...app, id: tempId, commissionAmount: netCommission }, ...prev])
+
+    if (skipApi) return
 
     try {
-      await api.bookAppointment({
-        clientName: app.clientName,
-        clientPhone: app.clientPhone || '3000000000',
-        clientEmail: app.clientEmail,
-        serviceId: app.serviceId,
-        specialistId: app.specialistId,
-        date: app.date,
-        time: app.time,
-        notes: app.notes
-      })
+      let saved = null
+      if (app.isBlockedSlot || app.serviceId === 'block') {
+        saved = await api.blockAppointmentSlot({
+          specialistId: app.specialistId,
+          date: app.date,
+          startTime: app.blockStartTime || (app.time ? app.time.split('-')[0].trim() : '01:00 PM'),
+          endTime: app.blockEndTime || (app.time && app.time.includes('-') ? app.time.split('-')[1].trim() : '02:00 PM'),
+          reason: app.blockReason || 'Bloqueo de Horario',
+          notes: app.blockNotes || ''
+        })
+      } else {
+        saved = await api.bookAppointment({
+          clientName: app.clientName,
+          clientPhone: app.clientPhone || '3000000000',
+          clientEmail: app.clientEmail,
+          serviceId: app.serviceId,
+          serviceIds: app.serviceIds,
+          specialistId: app.specialistId,
+          date: app.date,
+          time: app.time,
+          notes: app.notes
+        })
+      }
+
+      if (saved && saved.id) {
+        setAppointments(prev => prev.map(a => a.id === tempId ? { ...a, ...saved } : a))
+      }
       refreshData()
     } catch (err) {
       console.warn('Fallo al sincronizar cita con PostgreSQL:', err)
@@ -645,8 +712,14 @@ export function AdminProvider({ children }) {
     api.updateAppointmentStatus(id, newStatus, extraData)
   }
 
+  const reactivateAppointment = (id) => {
+    setAppointments(prev => prev.map(a => a.id === id ? { ...a, status: 'Reservada' } : a))
+    api.updateAppointmentStatus(id, 'Reservada')
+  }
+
   const updateAppointment = (id, updatedData) => {
     setAppointments(prev => prev.map(a => a.id === id ? { ...a, ...updatedData } : a))
+    api.updateAppointment(id, updatedData)
   }
 
   const cancelAppointment = (id, { reason, details, responsibleName }) => {
@@ -686,24 +759,40 @@ export function AdminProvider({ children }) {
 
   const deleteAppointment = (id) => {
     setAppointments(prev => prev.filter(a => a.id !== id))
+    api.deleteAppointment(id)
   }
 
-  const addTransaction = (tx) => {
+  const addTransaction = (tx, { skipApi = false } = {}) => {
     setTransactions(prev => [{ paymentMethod: 'Efectivo', ...tx }, ...prev])
-    api.createCashTransaction(tx)
+    if (!skipApi) {
+      api.createCashTransaction(tx)
+    }
   }
 
-  const addNotification = (notif) => setNotifications(prev => [notif, ...prev])
+  const addNotification = async (notif) => {
+    const tempId = notif.id || `notif-${Date.now()}`
+    setNotifications(prev => [{ ...notif, id: tempId }, ...prev])
+    const saved = await api.createAnnouncement(notif)
+    if (saved && saved.id) {
+      setNotifications(prev => prev.map(n => n.id === tempId ? saved : n))
+    }
+  }
   const toggleNotificationActive = (id) => {
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, active: !n.active } : n))
+    api.toggleAnnouncement(id)
   }
   const deleteNotification = (id) => {
     setNotifications(prev => prev.filter(n => n.id !== id))
+    api.deleteAnnouncement(id)
   }
 
-  const addClient = (clientData) => {
-    setClients(prev => [clientData, ...prev])
-    api.createClient(clientData)
+  const addClient = async (clientData) => {
+    const tempId = clientData.id || `client-${Date.now()}`
+    setClients(prev => [{ ...clientData, id: tempId }, ...prev])
+    const saved = await api.createClient(clientData)
+    if (saved && saved.id) {
+      setClients(prev => prev.map(c => c.id === tempId ? { ...c, ...saved } : c))
+    }
   }
 
   const updateClient = (id, updatedData) => {
@@ -813,6 +902,7 @@ export function AdminProvider({ children }) {
       appointments,
       addAppointment,
       updateAppointmentStatus,
+      reactivateAppointment,
       updateAppointment,
       deleteAppointment,
       cancelAppointment,
@@ -870,6 +960,7 @@ const defaultAdminContextFallback = {
   appointments: [],
   addAppointment: () => {},
   updateAppointmentStatus: () => {},
+  reactivateAppointment: () => {},
   cancelAppointment: () => {},
   transactions: [],
   addTransaction: () => {},

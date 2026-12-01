@@ -5,6 +5,31 @@ import { PrismaService } from '../prisma/prisma.service';
 export class CashService {
   constructor(private prisma: PrismaService) {}
 
+  private toBogotaDateStr(d: Date | string): string {
+    if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.trim())) {
+      return d.trim();
+    }
+    return new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+  }
+
+  private getTodayBogotaStr(): string {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+  }
+
+  private parseBogotaDateToDate(dateStr?: string): Date | undefined {
+    if (!dateStr) return undefined;
+    const clean = String(dateStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+      return new Date(`${clean}T12:00:00.000-05:00`);
+    }
+    const parsed = new Date(clean);
+    return isNaN(parsed.getTime()) ? undefined : parsed;
+  }
+
+  private isBillableAppointment(app: any): boolean {
+    return !app?.isBlocked && app?.status !== 'Bloqueado' && !app?.clientName?.includes('Espacio Bloqueado');
+  }
+
   async getActiveSession() {
     return this.prisma.cashSession.findFirst({
       where: { status: 'Abierta' },
@@ -128,8 +153,10 @@ export class CashService {
     specialistName?: string;
     serviceCategoryId?: string;
     serviceCategoryName?: string;
+    date?: string;
   }) {
     const active = await this.getActiveSession();
+    const parsedDate = this.parseBogotaDateToDate(data.date);
 
     return this.prisma.transaction.create({
       data: {
@@ -143,6 +170,7 @@ export class CashService {
         specialistName: data.specialistName || null,
         serviceCategoryId: data.serviceCategoryId || null,
         serviceCategoryName: data.serviceCategoryName || null,
+        ...(parsedDate ? { date: parsedDate } : {}),
       },
     });
   }
@@ -151,9 +179,9 @@ export class CashService {
   // SUITE FINANCIERA: 1. PLANILLA DIARIA DE LIQUIDACIÓN
   // ----------------------------------------------------
   async getDailyMatrix(date?: string) {
-    const targetDate = date || new Date().toISOString().slice(0, 10);
+    const targetDate = date || this.getTodayBogotaStr();
 
-    const [appointments, specialists, categories, dayTransactions] = await Promise.all([
+    const [rawAppointments, specialists, categories, dayTransactions] = await Promise.all([
       this.prisma.appointment.findMany({
         where: {
           date: targetDate,
@@ -178,13 +206,15 @@ export class CashService {
       this.prisma.transaction.findMany({
         where: {
           date: {
-            gte: new Date(`${targetDate}T00:00:00`),
-            lte: new Date(`${targetDate}T23:59:59.999`),
+            gte: new Date(`${targetDate}T00:00:00.000-05:00`),
+            lte: new Date(`${targetDate}T23:59:59.999-05:00`),
           },
         },
         orderBy: { date: 'asc' },
       }),
     ]);
+
+    const appointments = rawAppointments.filter(app => this.isBillableAppointment(app));
 
     // Mapear filas por procedimiento
     const rows = appointments.map(app => {
@@ -282,7 +312,7 @@ export class CashService {
     const monthStr = String(targetMonth).padStart(2, '0');
     const daysInMonth = new Date(targetYear, targetMonth, 0).getDate();
 
-    const [appointments, transactions] = await Promise.all([
+    const [rawAppointments, transactions] = await Promise.all([
       this.prisma.appointment.findMany({
         where: {
           date: { startsWith: `${targetYear}-${monthStr}` },
@@ -292,12 +322,14 @@ export class CashService {
       this.prisma.transaction.findMany({
         where: {
           date: {
-            gte: new Date(`${targetYear}-${monthStr}-01T00:00:00`),
-            lte: new Date(`${targetYear}-${monthStr}-${daysInMonth}T23:59:59.999`),
+            gte: new Date(`${targetYear}-${monthStr}-01T00:00:00.000-05:00`),
+            lte: new Date(`${targetYear}-${monthStr}-${String(daysInMonth).padStart(2, '0')}T23:59:59.999-05:00`),
           },
         },
       }),
     ]);
+
+    const appointments = rawAppointments.filter(app => this.isBillableAppointment(app));
 
     let runningCash = 0;
     const days: any[] = [];
@@ -306,10 +338,7 @@ export class CashService {
       const dayStr = `${targetYear}-${monthStr}-${String(d).padStart(2, '0')}`;
       const dayApps = appointments.filter(a => a.date === dayStr);
 
-      const dayTx = transactions.filter(t => {
-        const txDateStr = t.date.toISOString().slice(0, 10);
-        return txDateStr === dayStr;
-      });
+      const dayTx = transactions.filter(t => this.toBogotaDateStr(t.date) === dayStr);
 
       const totalDia = dayApps.reduce((acc, a) => {
         const aesthetic = a.aestheticAmount !== null && a.aestheticAmount !== undefined
@@ -385,14 +414,12 @@ export class CashService {
   // SUITE FINANCIERA: 3. FLUJO PERIÓDICO POR CATEGORÍAS
   // ----------------------------------------------------
   async getCategoryFlow(startDate?: string, endDate?: string) {
-    const now = new Date();
-    const end = endDate || now.toISOString().slice(0, 10);
-    // 7 días atrás por defecto
-    const startObj = new Date(now);
+    const end = endDate || this.getTodayBogotaStr();
+    const startObj = new Date(`${end}T12:00:00.000-05:00`);
     startObj.setDate(startObj.getDate() - 6);
-    const start = startDate || startObj.toISOString().slice(0, 10);
+    const start = startDate || this.toBogotaDateStr(startObj);
 
-    const [categories, appointments, transactions] = await Promise.all([
+    const [categories, rawAppointments, transactions] = await Promise.all([
       this.prisma.serviceCategory.findMany({
         where: { active: true },
         include: { services: true },
@@ -410,13 +437,15 @@ export class CashService {
       this.prisma.transaction.findMany({
         where: {
           date: {
-            gte: new Date(`${start}T00:00:00`),
-            lte: new Date(`${end}T23:59:59.999`),
+            gte: new Date(`${start}T00:00:00.000-05:00`),
+            lte: new Date(`${end}T23:59:59.999-05:00`),
           },
           type: 'Egreso',
         },
       }),
     ]);
+
+    const appointments = rawAppointments.filter(app => this.isBillableAppointment(app));
 
     const resultCategories = categories.map(cat => {
       const serviceIds = new Set((cat.services || []).map(s => s.id));
@@ -444,7 +473,7 @@ export class CashService {
       );
 
       const expenseEntries = catTransactions.map(t => ({
-        date: t.date.toISOString().slice(0, 10),
+        date: this.toBogotaDateStr(t.date),
         description: t.description,
         amount: t.amount,
       }));
@@ -490,6 +519,7 @@ export class CashService {
     paymentMethod?: string;
     serviceCategoryId?: string;
     serviceCategoryName?: string;
+    date?: string;
   }) {
     return this.createTransaction({
       type: 'Egreso',
@@ -499,6 +529,7 @@ export class CashService {
       paymentMethod: data.paymentMethod || 'Efectivo',
       serviceCategoryId: data.serviceCategoryId,
       serviceCategoryName: data.serviceCategoryName,
+      date: data.date,
     });
   }
 
@@ -507,6 +538,7 @@ export class CashService {
     specialistName: string;
     amount: number;
     notes?: string;
+    date?: string;
   }) {
     const desc = data.notes ? `Anticipo a ${data.specialistName}: ${data.notes}` : `Anticipo de caja a ${data.specialistName}`;
     return this.createTransaction({
@@ -517,6 +549,7 @@ export class CashService {
       paymentMethod: 'Efectivo',
       specialistId: data.specialistId,
       specialistName: data.specialistName,
+      date: data.date,
     });
   }
 }

@@ -8,7 +8,8 @@ export class OwnerPinGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
-    const providedPin = request.headers['x-owner-pin'] || request.body?.ownerPin;
+    const rawPin = request.headers['x-owner-pin'] || request.body?.ownerPin;
+    const providedPin = Array.isArray(rawPin) ? rawPin[0] : rawPin;
 
     if (!providedPin) {
       throw new UnauthorizedException('Se requiere la autorización del PIN Maestro de la Propietaria para esta acción crítica.');
@@ -18,14 +19,14 @@ export class OwnerPinGuard implements CanActivate {
       where: { id: 'singleton' },
     });
 
-    // Si no hay PIN configurado aún en la base de datos, el PIN inicial por defecto es 2026
+    // Si no hay hash configurado aún en BD, comparar contra masterPin (por defecto 202626)
     const validHash = config?.masterPinHash;
     let isValid = false;
 
     if (!validHash) {
-      isValid = providedPin === '2026';
+      isValid = String(providedPin).trim() === (config?.masterPin || '202626');
     } else {
-      isValid = await bcrypt.compare(String(providedPin), validHash);
+      isValid = await bcrypt.compare(String(providedPin).trim(), validHash);
     }
 
     if (!isValid) {

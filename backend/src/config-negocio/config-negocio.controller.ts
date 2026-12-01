@@ -22,8 +22,8 @@ export class ConfigNegocioController {
   @UseGuards(JwtAuthGuard)
   @Get('admin/config')
   async getAdminConfig(@Request() req: any) {
-    if (req.user?.role === 'SPECIALIST') {
-      throw new ForbiddenException('Acceso denegado: Las especialistas no tienen permiso para consultar la configuración interna del negocio.');
+    if (req.user?.role !== 'OWNER') {
+      throw new ForbiddenException('Acceso denegado: Solo la Propietaria (CEO) puede consultar la configuración interna y claves.');
     }
     return this.configService.getAdminConfig();
   }
@@ -58,8 +58,8 @@ export class ConfigNegocioController {
   @UseGuards(JwtAuthGuard)
   @Post('admin/memberships')
   async createMembership(@Body() body: any, @Request() req: any) {
-    if (req.user?.role === 'SPECIALIST') {
-      throw new ForbiddenException('Acceso denegado: Las especialistas no tienen permiso para modificar membresías.');
+    if (req.user?.role !== 'OWNER' && req.user?.role !== 'ADMIN' && req.user?.role !== 'ADMIN_SERVICIOS') {
+      throw new ForbiddenException('Acceso denegado: No tienes permiso para modificar membresías.');
     }
     return this.configService.createMembership(body);
   }
@@ -67,8 +67,8 @@ export class ConfigNegocioController {
   @UseGuards(JwtAuthGuard)
   @Put('admin/memberships/:id')
   async updateMembership(@Param('id') id: string, @Body() body: any, @Request() req: any) {
-    if (req.user?.role === 'SPECIALIST') {
-      throw new ForbiddenException('Acceso denegado: Las especialistas no tienen permiso para modificar membresías.');
+    if (req.user?.role !== 'OWNER' && req.user?.role !== 'ADMIN' && req.user?.role !== 'ADMIN_SERVICIOS') {
+      throw new ForbiddenException('Acceso denegado: No tienes permiso para modificar membresías.');
     }
     return this.configService.updateMembership(id, body);
   }
@@ -76,8 +76,8 @@ export class ConfigNegocioController {
   @UseGuards(JwtAuthGuard)
   @Delete('admin/memberships/:id')
   async deleteMembership(@Param('id') id: string, @Request() req: any) {
-    if (req.user?.role === 'SPECIALIST') {
-      throw new ForbiddenException('Acceso denegado: Las especialistas no tienen permiso para eliminar membresías.');
+    if (req.user?.role !== 'OWNER' && req.user?.role !== 'ADMIN' && req.user?.role !== 'ADMIN_SERVICIOS') {
+      throw new ForbiddenException('Acceso denegado: No tienes permiso para eliminar membresías.');
     }
     return this.configService.deleteMembership(id);
   }
@@ -94,8 +94,8 @@ export class ConfigNegocioController {
   @UseGuards(JwtAuthGuard)
   @Post('admin/closed-dates')
   async createClosedDate(@Body() body: any, @Request() req: any) {
-    if (req.user?.role === 'SPECIALIST') {
-      throw new ForbiddenException('Acceso denegado: Las especialistas no tienen permiso para definir días de cierre.');
+    if (req.user?.role !== 'OWNER' && req.user?.role !== 'ADMIN' && req.user?.role !== 'ADMIN_SERVICIOS') {
+      throw new ForbiddenException('Acceso denegado: No tienes permiso para definir días de cierre.');
     }
     return this.configService.createClosedDate(body);
   }
@@ -103,9 +103,53 @@ export class ConfigNegocioController {
   @UseGuards(JwtAuthGuard)
   @Delete('admin/closed-dates/:id')
   async deleteClosedDate(@Param('id') id: string, @Request() req: any) {
-    if (req.user?.role === 'SPECIALIST') {
-      throw new ForbiddenException('Acceso denegado: Las especialistas no tienen permiso para eliminar días de cierre.');
+    if (req.user?.role !== 'OWNER' && req.user?.role !== 'ADMIN' && req.user?.role !== 'ADMIN_SERVICIOS') {
+      throw new ForbiddenException('Acceso denegado: No tienes permiso para eliminar días de cierre.');
     }
     return this.configService.deleteClosedDate(id);
+  }
+
+  // ----------------------------------------------------
+  // ANUNCIOS & PROMOCIONES WEB (ADMIN PRODUCTOS / DUEÑA)
+  // ----------------------------------------------------
+  @Get('announcements')
+  async getPublicAnnouncements() {
+    return this.configService.getAllAnnouncements(true);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('admin/announcements')
+  async getAdminAnnouncements(@Request() req: any) {
+    if (req.user?.role !== 'OWNER' && req.user?.role !== 'ADMIN' && req.user?.role !== 'ADMIN_PRODUCTOS') {
+      throw new ForbiddenException('Acceso denegado: Solo la Propietaria o Administrador de Productos gestionan anuncios.');
+    }
+    return this.configService.getAllAnnouncements(false);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('admin/announcements')
+  async createAnnouncement(@Body() body: any, @Request() req: any) {
+    if (req.user?.role !== 'OWNER' && req.user?.role !== 'ADMIN' && req.user?.role !== 'ADMIN_PRODUCTOS') {
+      throw new ForbiddenException('Acceso denegado: No tienes permiso para publicar anuncios.');
+    }
+    return this.configService.createAnnouncement(body);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Put('admin/announcements/:id/toggle')
+  async toggleAnnouncement(@Param('id') id: string, @Request() req: any) {
+    if (req.user?.role !== 'OWNER' && req.user?.role !== 'ADMIN' && req.user?.role !== 'ADMIN_PRODUCTOS') {
+      throw new ForbiddenException('Acceso denegado: No tienes permiso para modificar anuncios.');
+    }
+    return this.configService.toggleAnnouncement(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('admin/announcements/:id')
+  async deleteAnnouncement(@Param('id') id: string, @Request() req: any) {
+    if (req.user?.role !== 'OWNER' && req.user?.role !== 'ADMIN' && req.user?.role !== 'ADMIN_PRODUCTOS') {
+      throw new ForbiddenException('Acceso denegado: No tienes permiso para eliminar anuncios.');
+    }
+    return this.configService.deleteAnnouncement(id);
   }
 }

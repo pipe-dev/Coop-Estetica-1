@@ -42,7 +42,9 @@ async function main() {
       adminEmail: '',
       masterPinHash: defaultMasterPinHash,
       masterPin: '202626',
-      adminPin: '123456',
+      servicesAdminPin: '111111',
+      productsAdminPin: '222222',
+      adminPin: '111111',
       specialistPin: '777777',
     },
     create: {
@@ -60,7 +62,9 @@ async function main() {
       adminEmail: '',
       masterPinHash: defaultMasterPinHash,
       masterPin: '202626',
-      adminPin: '123456',
+      servicesAdminPin: '111111',
+      productsAdminPin: '222222',
+      adminPin: '111111',
       specialistPin: '777777',
     },
   });

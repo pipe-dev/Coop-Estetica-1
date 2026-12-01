@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Search, Filter, Edit2, Trash2, Eye, EyeOff, Package, DollarSign, CheckCircle2, AlertTriangle, Image as ImageIcon, ShoppingCart, CreditCard, Download } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
-import { formatCOP, formatCOPInput, parseCOPInput } from '../../utils/currencyUtils'
+import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString } from '../../utils/currencyUtils'
 import { exportProductsInventory } from '../../utils/exportUtils'
 import ImageUploader from '../../components/admin/ImageUploader'
 import styles from './AdminProductos.module.css'
@@ -76,7 +76,7 @@ export default function AdminProductos() {
       description: `Venta de Producto: ${targetProduct.name} (x${qty})${saleClientName ? ` - Cliente: ${saleClientName}` : ''}`,
       category: 'Venta de Productos',
       paymentMethod: salePaymentMethod,
-      date: new Date().toISOString().split('T')[0]
+      date: getLocalDateString()
     })
 
     setShowSaleModal(false)

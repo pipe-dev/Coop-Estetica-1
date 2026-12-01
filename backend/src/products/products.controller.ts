@@ -18,35 +18,35 @@ export class ProductsController {
 
   // Admin Protected
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_PRODUCTOS')
   @Get('admin/products')
   async getAdminProducts() {
     return this.productsService.getAllAdmin();
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_PRODUCTOS')
   @Post('admin/products')
   async createProduct(@Body() body: any) {
     return this.productsService.create(body);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_PRODUCTOS')
   @Put('admin/products/:id')
   async updateProduct(@Param('id') id: string, @Body() body: any) {
     return this.productsService.update(id, body);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_PRODUCTOS')
   @Patch('admin/products/:id/toggle')
   async toggleProduct(@Param('id') id: string) {
     return this.productsService.toggleAvailability(id);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN')
+  @Roles('OWNER', 'ADMIN', 'ADMIN_PRODUCTOS')
   @Delete('admin/products/:id')
   async deleteProduct(@Param('id') id: string) {
     return this.productsService.delete(id);

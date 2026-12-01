@@ -1,5 +1,5 @@
 // Cliente de conexión HTTP y sincronización viva con PostgreSQL para Catheryne Ríos Estética
-const getApiBaseUrl = () => {
+export const getApiBaseUrl = () => {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL
   if (typeof window !== 'undefined') {
     const host = window.location.hostname
@@ -58,10 +58,14 @@ export const authFetch = async (url, options = {}) => {
     ...(options.headers || {})
   }
   const res = await fetch(url, { ...options, headers })
-  if (res.status === 401 || res.status === 403) {
-    // Solo expulsar si el usuario tenía un token real que expiró o fue revocado
+  if (res.status === 401) {
+    // Solo expulsar si el token expiró o es inválido
     purgeAdminAuth('Acceso denegado: Token no válido, manipulado o expirado. Se ha cerrado la sesión por seguridad.')
     throw new Error('401 Unauthorized: Sesión expulsada')
+  }
+  if (res.status === 403) {
+    const errData = await res.json().catch(() => ({}))
+    throw new Error(errData.message || '403 Forbidden: Sin permisos para esta acción')
   }
   return res
 }
@@ -562,6 +566,50 @@ export const api = {
     }
   },
 
+  async blockAppointmentSlot(data) {
+    try {
+      const res = await authFetch(`${API_BASE_URL}/appointments/block`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      })
+      if (!res.ok) return null
+      return await res.json()
+    } catch (e) {
+      if (e.message?.includes('401')) throw e
+      console.warn('Fallo al bloquear horario en DB:', e)
+      return null
+    }
+  },
+
+  async updateAppointment(id, data) {
+    try {
+      const res = await authFetch(`${API_BASE_URL}/appointments/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      })
+      if (!res.ok) return null
+      return await res.json()
+    } catch (e) {
+      if (e.message?.includes('401')) throw e
+      console.warn('Fallo al actualizar cita en DB:', e)
+      return null
+    }
+  },
+
+  async deleteAppointment(id) {
+    try {
+      const res = await authFetch(`${API_BASE_URL}/appointments/${id}`, {
+        method: 'DELETE',
+      })
+      if (!res.ok) return null
+      return await res.json()
+    } catch (e) {
+      if (e.message?.includes('401')) throw e
+      console.warn('Fallo al eliminar cita/bloqueo en DB:', e)
+      return null
+    }
+  },
+
   async bookAppointment(data) {
     let res
     try {
@@ -857,6 +905,71 @@ export const api = {
     } catch (e) {
       if (e.message?.includes('401')) throw e
       console.warn('Error al crear log de prueba:', e)
+      return null
+    }
+  },
+
+  // ----------------------------------------------------
+  // 12. ANUNCIOS & PROMOCIONES WEB
+  // ----------------------------------------------------
+  async getAnnouncements() {
+    try {
+      const res = await fetch(`${API_BASE_URL}/announcements`)
+      if (!res.ok) return null
+      return await res.json()
+    } catch (e) {
+      console.warn('API offline: usando anuncios locales', e)
+      return null
+    }
+  },
+
+  async getAdminAnnouncements() {
+    try {
+      const res = await authFetch(`${API_BASE_URL}/admin/announcements`)
+      if (!res.ok) return null
+      return await res.json()
+    } catch (e) {
+      if (e.message?.includes('401')) throw e
+      return null
+    }
+  },
+
+  async createAnnouncement(data) {
+    try {
+      const res = await authFetch(`${API_BASE_URL}/admin/announcements`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      })
+      if (!res.ok) return null
+      return await res.json()
+    } catch (e) {
+      if (e.message?.includes('401')) throw e
+      return null
+    }
+  },
+
+  async toggleAnnouncement(id) {
+    try {
+      const res = await authFetch(`${API_BASE_URL}/admin/announcements/${id}/toggle`, {
+        method: 'PUT',
+      })
+      if (!res.ok) return null
+      return await res.json()
+    } catch (e) {
+      if (e.message?.includes('401')) throw e
+      return null
+    }
+  },
+
+  async deleteAnnouncement(id) {
+    try {
+      const res = await authFetch(`${API_BASE_URL}/admin/announcements/${id}`, {
+        method: 'DELETE',
+      })
+      if (!res.ok) return null
+      return await res.json()
+    } catch (e) {
+      if (e.message?.includes('401')) throw e
       return null
     }
   },

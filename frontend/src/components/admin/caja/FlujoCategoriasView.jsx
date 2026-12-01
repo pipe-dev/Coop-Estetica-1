@@ -9,13 +9,13 @@ import styles from './FlujoCategoriasView.module.css'
 export default function FlujoCategoriasView() {
   const { appointments, transactions, serviceCategories, addTransaction } = useAdmin()
 
-  // Fechas: por defecto los últimos 7 días
+  // Fechas: por defecto los últimos 7 días en hora local
   const today = new Date()
   const sevenDaysAgo = new Date()
   sevenDaysAgo.setDate(today.getDate() - 6)
 
-  const [startDate, setStartDate] = useState(() => sevenDaysAgo.toISOString().slice(0, 10))
-  const [endDate, setEndDate] = useState(() => today.toISOString().slice(0, 10))
+  const [startDate, setStartDate] = useState(() => getLocalDateString(sevenDaysAgo))
+  const [endDate, setEndDate] = useState(() => getLocalDateString(today))
   const [flowData, setFlowData] = useState(null)
   const [loading, setLoading] = useState(false)
 
@@ -51,7 +51,7 @@ export default function FlujoCategoriasView() {
       a => a.date >= startDate && a.date <= endDate && a.status !== 'Cancelada'
     )
     const txInRange = transactions.filter(t => {
-      const d = typeof t.date === 'string' ? t.date.slice(0, 10) : new Date(t.date).toISOString().slice(0, 10)
+      const d = typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : getLocalDateString(t.date)
       return d >= startDate && d <= endDate && t.type === 'Egreso'
     })
 
@@ -73,7 +73,7 @@ export default function FlujoCategoriasView() {
              (t.description && t.description.toLowerCase().includes(cat.name.toLowerCase()))
       )
       const expenseEntries = catTx.map(t => ({
-        date: typeof t.date === 'string' ? t.date.slice(0, 10) : new Date(t.date).toISOString().slice(0, 10),
+        date: typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : getLocalDateString(t.date),
         description: t.description,
         amount: t.amount
       }))
@@ -118,8 +118,18 @@ export default function FlujoCategoriasView() {
     const amt = parseCOPInput(expenseAmount)
     if (!amt || !expenseDesc || !selectedCatForExpense) return
 
+    const saved = await api.createCashExpense({
+      amount: amt,
+      description: expenseDesc,
+      category: 'Insumos',
+      serviceCategoryId: selectedCatForExpense.id,
+      serviceCategoryName: selectedCatForExpense.name,
+      paymentMethod: 'Efectivo',
+      date: endDate
+    })
+
     const newTx = {
-      id: `tx-cat-${Date.now()}`,
+      id: saved?.id || `tx-cat-${Date.now()}`,
       type: 'Egreso',
       amount: amt,
       description: expenseDesc,
@@ -130,15 +140,7 @@ export default function FlujoCategoriasView() {
       date: endDate
     }
 
-    addTransaction(newTx)
-    await api.createCashExpense({
-      amount: amt,
-      description: expenseDesc,
-      category: 'Insumos',
-      serviceCategoryId: selectedCatForExpense.id,
-      serviceCategoryName: selectedCatForExpense.name,
-      paymentMethod: 'Efectivo'
-    })
+    addTransaction(newTx, { skipApi: true })
 
     setSelectedCatForExpense(null)
     setExpenseAmount('')
@@ -150,16 +152,17 @@ export default function FlujoCategoriasView() {
   const setRangeThisWeek = () => {
     const t = new Date()
     const firstDay = new Date(t)
-    firstDay.setDate(t.getDate() - t.getDay() + 1) // Lunes
-    setStartDate(firstDay.toISOString().slice(0, 10))
-    setEndDate(t.toISOString().slice(0, 10))
+    const daysFromMon = (t.getDay() + 6) % 7
+    firstDay.setDate(t.getDate() - daysFromMon) // Lunes
+    setStartDate(getLocalDateString(firstDay))
+    setEndDate(getLocalDateString(t))
   }
 
   const setRangeThisMonth = () => {
     const t = new Date()
     const firstDay = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-01`
     setStartDate(firstDay)
-    setEndDate(t.toISOString().slice(0, 10))
+    setEndDate(getLocalDateString(t))
   }
 
   return (
