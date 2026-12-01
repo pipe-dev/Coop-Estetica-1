@@ -11,7 +11,7 @@ export class TeamController {
 
   @Get('team')
   async getPublicTeam(@Res({ passthrough: true }) res: Response) {
-    res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
+    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=300, stale-while-revalidate=600');
     return this.teamService.getAllPublic();
   }
 

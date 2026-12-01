@@ -12,7 +12,7 @@ export class ProductsController {
   // Public (Edge Cache)
   @Get('products')
   async getProducts(@Res({ passthrough: true }) res: Response) {
-    res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
+    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=300, stale-while-revalidate=600');
     return this.productsService.getAllPublic();
   }
 

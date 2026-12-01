@@ -658,8 +658,9 @@ export class AppointmentsService {
       whereClause.specialistId = user.teamMemberId;
     }
 
-    const appointments = await this.prisma.appointment.findMany({
+    const rawAppointments = await this.prisma.appointment.findMany({
       where: whereClause,
+      take: dateQuery ? undefined : 500,
       include: {
         service: {
           select: {
@@ -674,8 +675,12 @@ export class AppointmentsService {
         },
         specialist: { select: { id: true, name: true, role: true, color: true } },
       },
-      orderBy: [{ date: 'asc' }, { time: 'asc' }],
+      orderBy: dateQuery
+        ? [{ date: 'asc' }, { time: 'asc' }]
+        : [{ date: 'desc' }, { time: 'desc' }],
     });
+
+    const appointments = dateQuery ? rawAppointments : [...rawAppointments].reverse();
 
     // Si es especialista, calcular su acumulado NETO del día
     if (isSpecialist) {

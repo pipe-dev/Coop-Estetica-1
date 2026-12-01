@@ -1,46 +1,38 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TtlCache } from '../common/utils/ttl-cache';
 
 @Injectable()
 export class ServicesService {
   constructor(private prisma: PrismaService) {}
 
-  // Micro-Caché en memoria RAM para alta concurrencia (TTL: 60s)
-  private categoriesCache: { data: any[]; timestamp: number } | null = null;
-  private servicesCache: { data: any[]; timestamp: number } | null = null;
-  private readonly CACHE_TTL_MS = 60 * 1000;
+  // Singleflight + stale-on-error cache in RAM (TTL: 60s)
+  private readonly cache = new TtlCache(60 * 1000);
 
   private invalidateCache() {
-    this.categoriesCache = null;
-    this.servicesCache = null;
+    this.cache.invalidate();
   }
 
   // ----------------------------------------------------
   // CATEGORÍAS
   // ----------------------------------------------------
   async getAllCategories(includeInactive = false) {
-    if (!includeInactive) {
-      const now = Date.now();
-      if (this.categoriesCache && now - this.categoriesCache.timestamp < this.CACHE_TTL_MS) {
-        return this.categoriesCache.data;
-      }
-    }
-
-    const data = await this.prisma.serviceCategory.findMany({
-      where: includeInactive ? {} : { active: true },
-      include: {
-        services: {
-          where: includeInactive ? {} : { active: true },
-          orderBy: { name: 'asc' },
+    const fetchCategories = () =>
+      this.prisma.serviceCategory.findMany({
+        where: includeInactive ? {} : { active: true },
+        include: {
+          services: {
+            where: includeInactive ? {} : { active: true },
+            orderBy: { name: 'asc' },
+          },
         },
-      },
-      orderBy: { order: 'asc' },
-    });
+        orderBy: { order: 'asc' },
+      });
 
-    if (!includeInactive) {
-      this.categoriesCache = { data, timestamp: Date.now() };
+    if (includeInactive) {
+      return fetchCategories();
     }
-    return data;
+    return this.cache.getOrSet('services:categories:public', fetchCategories);
   }
 
   async createCategory(data: { name: string; description?: string; image?: string; order?: number }) {
@@ -78,27 +70,21 @@ export class ServicesService {
   // SERVICIOS
   // ----------------------------------------------------
   async getAllServices(includeInactive = false) {
-    if (!includeInactive) {
-      const now = Date.now();
-      if (this.servicesCache && now - this.servicesCache.timestamp < this.CACHE_TTL_MS) {
-        return this.servicesCache.data;
-      }
-    }
-
-    const data = await this.prisma.service.findMany({
-      where: includeInactive ? {} : { active: true },
-      include: {
-        category: {
-          select: { id: true, name: true },
+    const fetchServices = () =>
+      this.prisma.service.findMany({
+        where: includeInactive ? {} : { active: true },
+        include: {
+          category: {
+            select: { id: true, name: true },
+          },
         },
-      },
-      orderBy: { name: 'asc' },
-    });
+        orderBy: { name: 'asc' },
+      });
 
-    if (!includeInactive) {
-      this.servicesCache = { data, timestamp: Date.now() };
+    if (includeInactive) {
+      return fetchServices();
     }
-    return data;
+    return this.cache.getOrSet('services:list:public', fetchServices);
   }
 
   async getServiceById(id: string) {

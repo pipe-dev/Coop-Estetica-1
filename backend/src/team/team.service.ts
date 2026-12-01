@@ -1,38 +1,34 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TtlCache } from '../common/utils/ttl-cache';
 
 @Injectable()
 export class TeamService {
   constructor(private prisma: PrismaService) {}
 
-  // Micro-Caché en memoria RAM para alta concurrencia (TTL: 60s)
-  private teamCache: { data: any[]; timestamp: number } | null = null;
-  private readonly CACHE_TTL_MS = 60 * 1000;
+  // Singleflight + stale-on-error cache in RAM (TTL: 60s)
+  private readonly cache = new TtlCache(60 * 1000);
 
   private invalidateCache() {
-    this.teamCache = null;
+    this.cache.invalidate();
   }
 
   async getAllPublic() {
-    const now = Date.now();
-    if (this.teamCache && now - this.teamCache.timestamp < this.CACHE_TTL_MS) {
-      return this.teamCache.data;
-    }
-    const data = await this.prisma.teamMember.findMany({
-      where: { active: true },
-      select: {
-        id: true,
-        name: true,
-        role: true,
-        avatar: true,
-        bio: true,
-        experience: true,
-        color: true,
-      },
-      orderBy: { name: 'asc' },
-    });
-    this.teamCache = { data, timestamp: now };
-    return data;
+    return this.cache.getOrSet('team:public', () =>
+      this.prisma.teamMember.findMany({
+        where: { active: true },
+        select: {
+          id: true,
+          name: true,
+          role: true,
+          avatar: true,
+          bio: true,
+          experience: true,
+          color: true,
+        },
+        orderBy: { name: 'asc' },
+      }),
+    );
   }
 
   async getAllAdmin() {

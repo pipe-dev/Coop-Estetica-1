@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ClientsService } from './clients.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -11,8 +11,11 @@ export class ClientsController {
   constructor(private readonly clientsService: ClientsService) {}
 
   @Get('clients')
-  async getAllClients() {
-    return this.clientsService.getAllClients();
+  async getAllClients(
+    @Query('search') search?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.clientsService.getAllClients(search, limit ? Number(limit) : 300);
   }
 
   @Get('clients/:id')

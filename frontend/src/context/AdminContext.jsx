@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { getLocalDateString, getLocalDateTimeString } from '../utils/currencyUtils'
 import { products as initialProductsData } from '../data/products'
 import { serviceCategories as initialServiceCategoriesData } from '../data/services'
@@ -180,8 +180,11 @@ export function AdminProvider({ children }) {
     } catch (e) { return initialClosedDates }
   })
 
+  const lastRefreshAtRef = useRef(0)
+
   // Sincronización Viva con PostgreSQL en Supabase
   const refreshData = async () => {
+    lastRefreshAtRef.current = Date.now()
     try {
       const hasAuth = typeof window !== 'undefined' && (
         (sessionStorage.getItem('spa_admin_authed') === 'true' || localStorage.getItem('spa_admin_authed') === 'true') &&
@@ -293,7 +296,10 @@ export function AdminProvider({ children }) {
 
   useEffect(() => {
     refreshData()
-    const handleFocus = () => refreshData()
+    const handleFocus = () => {
+      if (Date.now() - lastRefreshAtRef.current < 30000) return
+      refreshData()
+    }
     window.addEventListener('focus', handleFocus)
     return () => window.removeEventListener('focus', handleFocus)
   }, [])

@@ -1,61 +1,49 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import * as bcrypt from 'bcryptjs';
+import { TtlCache } from '../common/utils/ttl-cache';
 
 @Injectable()
 export class ConfigNegocioService {
   constructor(private prisma: PrismaService) {}
 
-  // Micro-Caché en memoria RAM para alta concurrencia (TTL: 60s)
-  private configCache: { data: any; timestamp: number } | null = null;
-  private membershipsCache: { data: any[]; timestamp: number } | null = null;
-  private closedDatesCache: { data: any[]; timestamp: number } | null = null;
-  private announcementsCache: { data: any[]; timestamp: number } | null = null;
-  private readonly CACHE_TTL_MS = 60 * 1000;
+  // Singleflight + stale-on-error cache in RAM (TTL: 60s)
+  private readonly cache = new TtlCache(60 * 1000);
 
   private invalidateCache() {
-    this.configCache = null;
-    this.membershipsCache = null;
-    this.closedDatesCache = null;
-    this.announcementsCache = null;
+    this.cache.invalidate();
   }
 
   // ----------------------------------------------------
   // CONFIGURACIÓN GENERAL DEL NEGOCIO (PÚBLICA - CERO FUGA DE CLAVES)
   // ----------------------------------------------------
   async getPublicConfig() {
-    const now = Date.now();
-    if (this.configCache && now - this.configCache.timestamp < this.CACHE_TTL_MS) {
-      return this.configCache.data;
-    }
-
-    let config = await this.prisma.businessConfig.findUnique({
-      where: { id: 'singleton' },
-    });
-
-    if (!config) {
-      config = await this.prisma.businessConfig.create({
-        data: { id: 'singleton' },
+    return this.cache.getOrSet('config:public', async () => {
+      let config = await this.prisma.businessConfig.findUnique({
+        where: { id: 'singleton' },
       });
-    }
 
-    // Exponer ÚNICAMENTE datos comerciales públicos. Cero PINs, cero hashes, cero correos privados.
-    const result = {
-      id: config.id,
-      businessName: config.businessName,
-      whatsappNumber: config.whatsappNumber,
-      phone: config.phone,
-      address: config.address,
-      openingHours: config.openingHours,
-      instagramUrl: config.instagramUrl,
-      tiktokUrl: config.tiktokUrl,
-      facebookUrl: config.facebookUrl,
-      promoBanner: config.promoBanner,
-      updatedAt: config.updatedAt,
-    };
+      if (!config) {
+        config = await this.prisma.businessConfig.create({
+          data: { id: 'singleton' },
+        });
+      }
 
-    this.configCache = { data: result, timestamp: now };
-    return result;
+      // Exponer ÚNICAMENTE datos comerciales públicos. Cero PINs, cero hashes, cero correos privados.
+      return {
+        id: config.id,
+        businessName: config.businessName,
+        whatsappNumber: config.whatsappNumber,
+        phone: config.phone,
+        address: config.address,
+        openingHours: config.openingHours,
+        instagramUrl: config.instagramUrl,
+        tiktokUrl: config.tiktokUrl,
+        facebookUrl: config.facebookUrl,
+        promoBanner: config.promoBanner,
+        updatedAt: config.updatedAt,
+      };
+    });
   }
 
   // ----------------------------------------------------
@@ -99,22 +87,13 @@ export class ConfigNegocioService {
   // PLANES DE MEMBRESÍA VIP
   // ----------------------------------------------------
   async getAllMemberships(onlyActive = true) {
-    if (onlyActive) {
-      const now = Date.now();
-      if (this.membershipsCache && now - this.membershipsCache.timestamp < this.CACHE_TTL_MS) {
-        return this.membershipsCache.data;
-      }
-    }
-
-    const data = await this.prisma.membership.findMany({
-      where: onlyActive ? { active: true } : {},
-      orderBy: { price: 'asc' },
-    });
-
-    if (onlyActive) {
-      this.membershipsCache = { data, timestamp: Date.now() };
-    }
-    return data;
+    const cacheKey = onlyActive ? 'memberships:active' : 'memberships:all';
+    return this.cache.getOrSet(cacheKey, () =>
+      this.prisma.membership.findMany({
+        where: onlyActive ? { active: true } : {},
+        orderBy: { price: 'asc' },
+      }),
+    );
   }
 
   async createMembership(data: {
@@ -155,17 +134,11 @@ export class ConfigNegocioService {
   // DÍAS DE CIERRE, FESTIVOS & VACACIONES
   // ----------------------------------------------------
   async getAllClosedDates() {
-    const now = Date.now();
-    if (this.closedDatesCache && now - this.closedDatesCache.timestamp < this.CACHE_TTL_MS) {
-      return this.closedDatesCache.data;
-    }
-
-    const data = await this.prisma.closedDate.findMany({
-      orderBy: { date: 'asc' },
-    });
-
-    this.closedDatesCache = { data, timestamp: now };
-    return data;
+    return this.cache.getOrSet('closedDates:all', () =>
+      this.prisma.closedDate.findMany({
+        orderBy: { date: 'asc' },
+      }),
+    );
   }
 
   async createClosedDate(data: { date: string; reason: string; type?: string }) {
@@ -195,22 +168,16 @@ export class ConfigNegocioService {
   // ANUNCIOS & PROMOCIONES WEB (ADMIN PRODUCTOS / DUEÑA)
   // ----------------------------------------------------
   async getAllAnnouncements(onlyActive = true) {
-    if (onlyActive) {
-      const now = Date.now();
-      if (this.announcementsCache && now - this.announcementsCache.timestamp < this.CACHE_TTL_MS) {
-        return this.announcementsCache.data;
-      }
-    }
+    const fetchAnnouncements = () =>
+      this.prisma.announcement.findMany({
+        where: onlyActive ? { active: true } : {},
+        orderBy: { createdAt: 'desc' },
+      });
 
-    const data = await this.prisma.announcement.findMany({
-      where: onlyActive ? { active: true } : {},
-      orderBy: { createdAt: 'desc' },
-    });
-
-    if (onlyActive) {
-      this.announcementsCache = { data, timestamp: Date.now() };
+    if (!onlyActive) {
+      return fetchAnnouncements();
     }
-    return data;
+    return this.cache.getOrSet('announcements:active', fetchAnnouncements);
   }
 
   async createAnnouncement(data: { title: string; description: string; image?: string; linkUrl?: string; date?: string }) {

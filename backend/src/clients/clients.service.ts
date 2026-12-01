@@ -6,10 +6,22 @@ import { sanitizeString, sanitizePhone, sanitizeEmail } from '../common/utils/sa
 export class ClientsService {
   constructor(private prisma: PrismaService) {}
 
-  async getAllClients() {
+  async getAllClients(search?: string, limit = 300) {
+    const safeLimit = Math.min(Math.max(Number(limit) || 300, 1), 1000);
+    const trimmed = search?.trim();
     return this.prisma.client.findMany({
+      where: trimmed
+        ? {
+            OR: [
+              { name: { contains: trimmed, mode: 'insensitive' } },
+              { phone: { contains: trimmed } },
+            ],
+          }
+        : undefined,
+      take: safeLimit,
       include: {
         appointments: {
+          take: 20,
           select: {
             id: true,
             serviceName: true,

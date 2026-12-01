@@ -1,29 +1,25 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TtlCache } from '../common/utils/ttl-cache';
 
 @Injectable()
 export class ProductsService {
   constructor(private prisma: PrismaService) {}
 
-  // Micro-Caché en memoria RAM para 10,000+ usuarios concurrentes (TTL: 60s)
-  private publicCache: { data: any[]; timestamp: number } | null = null;
-  private readonly CACHE_TTL_MS = 60 * 1000;
+  // Singleflight + stale-on-error cache in RAM (TTL: 60s)
+  private readonly cache = new TtlCache(60 * 1000);
 
   private invalidateCache() {
-    this.publicCache = null;
+    this.cache.invalidate();
   }
 
   async getAllPublic() {
-    const now = Date.now();
-    if (this.publicCache && now - this.publicCache.timestamp < this.CACHE_TTL_MS) {
-      return this.publicCache.data;
-    }
-    const data = await this.prisma.product.findMany({
-      where: { active: true },
-      orderBy: { createdAt: 'desc' },
-    });
-    this.publicCache = { data, timestamp: now };
-    return data;
+    return this.cache.getOrSet('products:public', () =>
+      this.prisma.product.findMany({
+        where: { active: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+    );
   }
 
   async getAllAdmin() {

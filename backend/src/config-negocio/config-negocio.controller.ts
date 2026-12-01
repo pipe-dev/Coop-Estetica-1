@@ -12,7 +12,7 @@ export class ConfigNegocioController {
   // ----------------------------------------------------
   @Get('config')
   async getPublicConfig(@Res({ passthrough: true }) res: Response) {
-    res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=300, stale-while-revalidate=600');
     return this.configService.getPublicConfig();
   }
 
@@ -51,7 +51,7 @@ export class ConfigNegocioController {
   // ----------------------------------------------------
   @Get('memberships')
   async getMemberships(@Res({ passthrough: true }) res: Response) {
-    res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
+    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=300, stale-while-revalidate=600');
     return this.configService.getAllMemberships(false);
   }
 
@@ -87,7 +87,7 @@ export class ConfigNegocioController {
   // ----------------------------------------------------
   @Get('closed-dates')
   async getClosedDates(@Res({ passthrough: true }) res: Response) {
-    res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=300, stale-while-revalidate=600');
     return this.configService.getAllClosedDates();
   }
 
@@ -113,7 +113,8 @@ export class ConfigNegocioController {
   // ANUNCIOS & PROMOCIONES WEB (ADMIN PRODUCTOS / DUEÑA)
   // ----------------------------------------------------
   @Get('announcements')
-  async getPublicAnnouncements() {
+  async getPublicAnnouncements(@Res({ passthrough: true }) res: Response) {
+    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=300, stale-while-revalidate=600');
     return this.configService.getAllAnnouncements(true);
   }
 

@@ -1,11 +1,15 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { json, urlencoded } from 'express';
+import * as compression from 'compression';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+
+  // Compresión Gzip para reducir ~75% el tamaño de respuestas JSON en redes móviles
+  app.use(compression({ threshold: 1024 }));
 
   // Security & Hardening: Límite estricto de payload para evitar DoS / Memory Exhaustion
   app.use(json({ limit: '2mb' }));

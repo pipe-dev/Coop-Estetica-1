@@ -14,14 +14,13 @@ export class ServicesController {
   // ----------------------------------------------------
   @Get('categories')
   async getCategories(@Res({ passthrough: true }) res: Response) {
-    // Header para que el Edge de Vercel/Cloudflare almacene en caché por 24 horas
-    res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
+    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=300, stale-while-revalidate=600');
     return this.servicesService.getAllCategories(false);
   }
 
   @Get('services')
   async getServices(@Res({ passthrough: true }) res: Response) {
-    res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
+    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=300, stale-while-revalidate=600');
     return this.servicesService.getAllServices(false);
   }
 

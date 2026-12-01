@@ -120,6 +120,8 @@ model Service {
   appointments Appointment[]
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
+
+  @@index([active, categoryId])
 }
 
 // ----------------------------------------------------
@@ -141,6 +143,9 @@ model Product {
 
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
+
+  @@index([active, category])
+  @@index([active, createdAt])
 }
 
 // ----------------------------------------------------
@@ -156,6 +161,8 @@ model Client {
   registeredAt   DateTime      @default(now())
 
   appointments   Appointment[]
+
+  @@index([registeredAt])
 }
 
 // ----------------------------------------------------
@@ -198,6 +205,10 @@ model Appointment {
 
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
+
+  @@index([date, status])
+  @@index([specialistId, date])
+  @@index([clientId])
 }
 
 // ----------------------------------------------------
@@ -219,6 +230,8 @@ model CashSession {
   closedAt             DateTime?
 
   transactions         Transaction[]
+
+  @@index([status, openedAt])
 }
 
 model Transaction {
@@ -235,6 +248,10 @@ model Transaction {
   serviceCategoryId String?
   serviceCategoryName String?
   date          DateTime     @default(now())
+
+  @@index([date])
+  @@index([category, date])
+  @@index([sessionId])
 }
 
 // ----------------------------------------------------
@@ -346,5 +363,7 @@ model Announcement {
   date        String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([active, createdAt])
 }
 
