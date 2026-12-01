@@ -4,7 +4,7 @@ export const getApiBaseUrl = () => {
   if (typeof window !== 'undefined') {
     const host = window.location.hostname
     if (host !== 'localhost' && host !== '127.0.0.1') {
-      return 'https://coop-estetica-1-backe.onrender.com/api'
+      return 'https://catheryne-rios-backend.onrender.com/api'
     }
   }
   return 'http://localhost:4000/api'

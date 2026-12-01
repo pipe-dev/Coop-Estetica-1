@@ -1,7 +1,7 @@
 // Cloudflare Worker gratuito para mantener el backend en Render despierto en horario laboral
 // Despliegue en 1 minuto: https://dash.cloudflare.com -> Workers & Pages -> Create Worker -> Pegar código -> Triggers -> Cron
 
-const DEFAULT_PING_URL = 'https://coop-estetica-1-backe.onrender.com/api/ping';
+const DEFAULT_PING_URL = 'https://catheryne-rios-backend.onrender.com/api/ping';
 
 export default {
   async scheduled(_event, env, ctx) {

@@ -9,7 +9,7 @@ Por su parte, `.github/workflows/keep-alive.yml` sigue ejecutando `GET /api/heal
 
 ### Alternativa A: `cron-job.org` (más fácil, solo clics)
 1. Crea una cuenta gratuita en **cron-job.org** y pulsa **Create cronjob**.
-2. **URL:** `https://coop-estetica-1-backe.onrender.com/api/ping`
+2. **URL:** `https://catheryne-rios-backend.onrender.com/api/ping`
 3. **Execution schedule:** cada **10 minutos** (`Every 10 minutes`).
 4. **Opcional (para ahorrar horas de Render en la noche):** en *Advanced*, limita las horas activas o selecciona zona horaria `America/Bogota` entre **06:00** y **22:00** (~496 horas/mes de las 750 gratis). Si este es tu único servicio gratis en Render, puedes dejarlo 24/7 (~744 horas/mes).
 5. Guarda y listo.

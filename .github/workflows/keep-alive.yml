@@ -13,5 +13,5 @@ jobs:
       - name: Despertar backend y verificar consulta real a Supabase
         run: |
           curl -sf --retry 4 --retry-delay 15 --retry-all-errors --max-time 90 \
-            https://coop-estetica-1-backe.onrender.com/api/health
+            https://catheryne-rios-backend.onrender.com/api/health
           echo ""
