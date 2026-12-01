@@ -1,0 +1,8 @@
+name = "estetica-keepalive"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[triggers]
+# Hora Colombia (UTC-5): cubre de 6:00 AM a 10:05 PM todos los días (~496h/mes dentro de las 750h gratis de Render)
+# Para cobertura 24/7 (si solo tienes 1 servicio gratis en la cuenta de Render), cambia a: ["*/10 * * * *"]
+crons = ["*/10 11-23,0-2 * * *"]

@@ -10,6 +10,7 @@ import AdManager from './components/ui/AdManager'
 import CartDrawer from './components/ui/CartDrawer'
 import ErrorBoundary from './components/ui/ErrorBoundary'
 import { initGlobalErrorTelemetry } from './services/telemetry'
+import { useAdmin } from './context/AdminContext'
 
 // Carga perezosa con reintento automático y auto-recarga ante despliegues de nuevos chunks
 const lazyWithRetry = (importFn) =>
@@ -63,6 +64,7 @@ const RouteFallback = () => (
 
 function App() {
   const location = useLocation()
+  const { backendWaking } = useAdmin()
   const isPatrocinador = location.pathname === '/patrocinador'
   const isBooking = location.pathname === '/reservar'
   const isAdmin = location.pathname.startsWith('/admin')
@@ -128,6 +130,44 @@ function App() {
       {!isPatrocinador && !isBooking && !isAdmin && <Footer />}
       {!isPatrocinador && !isBooking && !isAdmin && <AdManager />}
       {!isAdmin && <CartDrawer />}
+      {backendWaking && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            bottom: '16px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 9999,
+            backgroundColor: 'rgba(13, 13, 13, 0.94)',
+            color: '#F5EFE6',
+            border: '1px solid rgba(212, 175, 55, 0.45)',
+            borderRadius: '9999px',
+            padding: '8px 16px',
+            fontSize: '13px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
+            backdropFilter: 'blur(8px)',
+            pointerEvents: 'none',
+          }}
+        >
+          <span
+            style={{
+              width: '10px',
+              height: '10px',
+              borderRadius: '50%',
+              border: '2px solid rgba(212, 175, 55, 0.3)',
+              borderTopColor: '#D4AF37',
+              animation: 'spin 0.8s linear infinite',
+              display: 'inline-block',
+            }}
+          />
+          <span>Activando agenda y tienda en vivo...</span>
+        </div>
+      )}
     </>
   )
 }

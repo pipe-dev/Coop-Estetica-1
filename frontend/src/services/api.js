@@ -11,6 +11,84 @@ export const getApiBaseUrl = () => {
 }
 const API_BASE_URL = getApiBaseUrl()
 
+const wakeListeners = new Set()
+let inFlightPublicCount = 0
+let wakeDelayTimer = null
+let isBackendWaking = false
+
+const setWakingState = (next) => {
+  if (isBackendWaking === next) return
+  isBackendWaking = next
+  wakeListeners.forEach((cb) => {
+    try { cb(next) } catch {}
+  })
+}
+
+export const subscribeBackendWakeState = (cb) => {
+  wakeListeners.add(cb)
+  cb(isBackendWaking)
+  return () => wakeListeners.delete(cb)
+}
+
+const beginPublicRequest = () => {
+  inFlightPublicCount += 1
+  if (inFlightPublicCount === 1 && !wakeDelayTimer) {
+    wakeDelayTimer = setTimeout(() => {
+      wakeDelayTimer = null
+      if (inFlightPublicCount > 0) setWakingState(true)
+    }, 3500)
+  }
+}
+
+const endPublicRequest = (succeeded) => {
+  inFlightPublicCount = Math.max(0, inFlightPublicCount - 1)
+  if (inFlightPublicCount === 0 && wakeDelayTimer) {
+    clearTimeout(wakeDelayTimer)
+    wakeDelayTimer = null
+  }
+  if (succeeded || inFlightPublicCount === 0) {
+    setWakingState(false)
+  }
+}
+
+const RETRYABLE_STATUSES = new Set([408, 429, 502, 503, 504, 520, 521, 522, 523, 524])
+
+const fetchPublicJson = async (path, fallbackLabel, { retries = 2, timeoutMs = 45000 } = {}) => {
+  beginPublicRequest()
+  let succeeded = false
+  try {
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null
+      try {
+        const res = await fetch(
+          `${API_BASE_URL}${path}`,
+          controller ? { signal: controller.signal } : undefined,
+        )
+        if (timer) clearTimeout(timer)
+        if (res.ok) {
+          succeeded = true
+          return await res.json()
+        }
+        if (!RETRYABLE_STATUSES.has(res.status) || attempt === retries) {
+          throw new Error(`HTTP ${res.status}`)
+        }
+      } catch (err) {
+        if (timer) clearTimeout(timer)
+        if (attempt === retries) {
+          console.warn(`API offline (${fallbackLabel}): usando respaldo local`, err)
+          return null
+        }
+      }
+      setWakingState(true)
+      await new Promise((r) => setTimeout(r, 3500 * (attempt + 1)))
+    }
+    return null
+  } finally {
+    endPublicRequest(succeeded)
+  }
+}
+
 export const purgeAdminAuth = (reason = 'Sesión no válida o expirada') => {
   if (typeof window !== 'undefined') {
     try {
@@ -72,17 +150,22 @@ export const authFetch = async (url, options = {}) => {
 
 export const api = {
   // ----------------------------------------------------
+  // 0. KEEP-ALIVE LIGERO (DESPERTAR SERVIDOR SIN TOCAR DB)
+  // ----------------------------------------------------
+  async ping() {
+    try {
+      const res = await fetch(`${API_BASE_URL}/ping`, { cache: 'no-store' })
+      return res.ok
+    } catch {
+      return false
+    }
+  },
+
+  // ----------------------------------------------------
   // 1. CONFIGURACIÓN DEL NEGOCIO
   // ----------------------------------------------------
   async getConfig() {
-    try {
-      const res = await fetch(`${API_BASE_URL}/config`)
-      if (!res.ok) throw new Error('Error al obtener configuración')
-      return await res.json()
-    } catch (e) {
-      console.warn('API offline: usando configuración local', e)
-      return null
-    }
+    return fetchPublicJson('/config', 'configuración')
   },
 
   async getAdminConfig() {
@@ -137,14 +220,7 @@ export const api = {
   // 2. CATEGORÍAS & SERVICIOS
   // ----------------------------------------------------
   async getCategories() {
-    try {
-      const res = await fetch(`${API_BASE_URL}/categories`)
-      if (!res.ok) throw new Error('Error al obtener categorías')
-      return await res.json()
-    } catch (e) {
-      console.warn('API offline: usando categorías locales', e)
-      return null
-    }
+    return fetchPublicJson('/categories', 'categorías')
   },
 
   async createCategory(data) {
@@ -189,14 +265,7 @@ export const api = {
   },
 
   async getServices() {
-    try {
-      const res = await fetch(`${API_BASE_URL}/services`)
-      if (!res.ok) throw new Error('Error al obtener servicios')
-      return await res.json()
-    } catch (e) {
-      console.warn('API offline: usando servicios locales', e)
-      return null
-    }
+    return fetchPublicJson('/services', 'servicios')
   },
 
   async createService(data) {
@@ -244,14 +313,7 @@ export const api = {
   // 3. PRODUCTOS DE LA TIENDA
   // ----------------------------------------------------
   async getProducts() {
-    try {
-      const res = await fetch(`${API_BASE_URL}/products`)
-      if (!res.ok) throw new Error('Error al obtener productos')
-      return await res.json()
-    } catch (e) {
-      console.warn('API offline: usando productos locales', e)
-      return null
-    }
+    return fetchPublicJson('/products', 'productos')
   },
 
   async createProduct(data) {
@@ -299,14 +361,7 @@ export const api = {
   // 4. EQUIPO DE ESPECIALISTAS
   // ----------------------------------------------------
   async getTeam() {
-    try {
-      const res = await fetch(`${API_BASE_URL}/team`)
-      if (!res.ok) throw new Error('Error al obtener equipo')
-      return await res.json()
-    } catch (e) {
-      console.warn('API offline: usando equipo local', e)
-      return null
-    }
+    return fetchPublicJson('/team', 'equipo')
   },
 
   async createTeamMember(data) {
@@ -354,14 +409,7 @@ export const api = {
   // 5. MEMBRESÍAS VIP
   // ----------------------------------------------------
   async getMemberships() {
-    try {
-      const res = await fetch(`${API_BASE_URL}/memberships`)
-      if (!res.ok) throw new Error('Error al obtener membresías')
-      return await res.json()
-    } catch (e) {
-      console.warn('API offline: usando membresías locales', e)
-      return null
-    }
+    return fetchPublicJson('/memberships', 'membresías')
   },
 
   async createMembership(data) {
@@ -409,14 +457,7 @@ export const api = {
   // 6. DÍAS DE CIERRE, FESTIVOS & VACACIONES
   // ----------------------------------------------------
   async getClosedDates() {
-    try {
-      const res = await fetch(`${API_BASE_URL}/closed-dates`)
-      if (!res.ok) throw new Error('Error al obtener fechas de cierre')
-      return await res.json()
-    } catch (e) {
-      console.warn('API offline: usando fechas de cierre locales', e)
-      return null
-    }
+    return fetchPublicJson('/closed-dates', 'fechas de cierre')
   },
 
   async createClosedDate(data) {
@@ -506,19 +547,11 @@ export const api = {
   // 8. CITAS & AGENDA
   // ----------------------------------------------------
   async getAvailability(date, duration = 60, specialistId) {
-    try {
-      const params = new URLSearchParams()
-      if (date) params.append('date', date)
-      if (duration) params.append('duration', String(duration))
-      if (specialistId && specialistId !== 'any') params.append('specialistId', specialistId)
-
-      const res = await fetch(`${API_BASE_URL}/appointments/availability?${params.toString()}`)
-      if (!res.ok) throw new Error('Error al obtener disponibilidad')
-      return await res.json()
-    } catch (e) {
-      console.warn('Fallo al consultar disponibilidad continua:', e)
-      return null
-    }
+    const params = new URLSearchParams()
+    if (date) params.append('date', date)
+    if (duration) params.append('duration', String(duration))
+    if (specialistId && specialistId !== 'any') params.append('specialistId', specialistId)
+    return fetchPublicJson(`/appointments/availability?${params.toString()}`, 'disponibilidad continua')
   },
 
   async getAppointments(dateStr, role, specialistId) {
@@ -913,14 +946,7 @@ export const api = {
   // 12. ANUNCIOS & PROMOCIONES WEB
   // ----------------------------------------------------
   async getAnnouncements() {
-    try {
-      const res = await fetch(`${API_BASE_URL}/announcements`)
-      if (!res.ok) return null
-      return await res.json()
-    } catch (e) {
-      console.warn('API offline: usando anuncios locales', e)
-      return null
-    }
+    return fetchPublicJson('/announcements', 'anuncios')
   },
 
   async getAdminAnnouncements() {

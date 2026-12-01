@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { AppController } from '../src/app.controller';
 import { TtlCache } from '../src/common/utils/ttl-cache';
 import { ClientsService } from '../src/clients/clients.service';
 import { AppointmentsService } from '../src/appointments/appointments.service';
@@ -120,7 +121,32 @@ async function testBoundedQueries() {
   console.log('✓ ClientsService and AppointmentsService bounded queries OK');
 }
 
+async function testLightweightPing() {
+  let dbTouched = false;
+  const mockPrisma: any = {
+    ping: async () => {
+      dbTouched = true;
+      return { ok: true, latencyMs: 1 };
+    },
+  };
+  const headers: Record<string, string> = {};
+  const mockRes: any = {
+    setHeader: (k: string, v: string) => {
+      headers[k] = v;
+    },
+  };
+
+  const controller = new AppController(mockPrisma);
+  const res = controller.ping(mockRes);
+  assert.equal(res.ok, true);
+  assert.equal(res.status, 'awake');
+  assert.equal(headers['Cache-Control'], 'no-store');
+  assert.equal(dbTouched, false, 'GET /api/ping must not hit Supabase PostgreSQL');
+  console.log('✓ AppController.ping() zero-DB health ping OK');
+}
+
 async function run() {
+  await testLightweightPing();
   await testTtlCache();
   await testBoundedQueries();
   console.log('✅ Scaling optimizations unit tests passed!');

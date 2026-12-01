@@ -4,7 +4,7 @@ import { products as initialProductsData } from '../data/products'
 import { serviceCategories as initialServiceCategoriesData } from '../data/services'
 import { team as initialTeamData } from '../data/team'
 import { memberships as initialMembershipsData } from '../data/memberships'
-import { api } from '../services/api'
+import { api, subscribeBackendWakeState } from '../services/api'
 import { mutationQueue } from '../utils/securityService'
 import { runSilentAutoBackup } from '../utils/autoBackupService'
 import { clearCopilotCache } from '../services/aiCopilotService'
@@ -181,6 +181,7 @@ export function AdminProvider({ children }) {
   })
 
   const lastRefreshAtRef = useRef(0)
+  const [backendWaking, setBackendWaking] = useState(false)
 
   // Sincronización Viva con PostgreSQL en Supabase
   const refreshData = async () => {
@@ -295,13 +296,26 @@ export function AdminProvider({ children }) {
   }
 
   useEffect(() => {
+    const unsubscribeWake = subscribeBackendWakeState(setBackendWaking)
     refreshData()
     const handleFocus = () => {
       if (Date.now() - lastRefreshAtRef.current < 30000) return
       refreshData()
     }
     window.addEventListener('focus', handleFocus)
-    return () => window.removeEventListener('focus', handleFocus)
+
+    // Keep-alive gratuito mientras haya una pestaña visible (recepción o clienta activa)
+    const keepAliveTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible' && api.ping) {
+        api.ping()
+      }
+    }, 10 * 60 * 1000)
+
+    return () => {
+      unsubscribeWake()
+      window.removeEventListener('focus', handleFocus)
+      clearInterval(keepAliveTimer)
+    }
   }, [])
 
   // Sincronización automática con localStorage
@@ -932,8 +946,9 @@ export function AdminProvider({ children }) {
       addClient,
       updateClient,
 
-      // Refresco de Base de Datos
-      refreshData
+      // Refresco de Base de Datos & Estado de Conexión
+      refreshData,
+      backendWaking
     }}>
       {children}
     </AdminContext.Provider>
@@ -984,6 +999,7 @@ const defaultAdminContextFallback = {
   addClient: () => {},
   updateClient: () => {},
   refreshData: () => {},
+  backendWaking: false,
   memberships: [],
   closedDates: []
 }
