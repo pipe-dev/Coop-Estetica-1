@@ -29,6 +29,7 @@ export default function AdminProductos() {
 
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
+  const [visibleLimit, setVisibleLimit] = useState(48)
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false)
   const [productActive, setProductActive] = useState(true)
 
@@ -259,7 +260,7 @@ export default function AdminProductos() {
               type="text"
               placeholder="Buscar producto o línea..."
               value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
+              onChange={e => { setSearchTerm(e.target.value); setVisibleLimit(48) }}
             />
           </div>
 
@@ -267,7 +268,7 @@ export default function AdminProductos() {
             <Filter size={16} className={styles.filterIcon} />
             <select
               value={selectedCategory}
-              onChange={e => setSelectedCategory(e.target.value)}
+              onChange={e => { setSelectedCategory(e.target.value); setVisibleLimit(48) }}
             >
               <option value="all">Todas las Categorías</option>
               <option value="drafts">Solo Borradores / Ocultos ({draftsCount})</option>
@@ -316,7 +317,7 @@ export default function AdminProductos() {
             <p className={styles.emptySubtitle}>Agrega un nuevo producto a la tienda pulsando "Nuevo Producto".</p>
           </div>
         ) : (
-          filteredProducts.map(prod => {
+          filteredProducts.slice(0, visibleLimit).map(prod => {
             const isDraft = prod.active === false
             const hasStock = prod.status === 'Disponible' && (Number(prod.stock) || 0) > 0
             const isAvailable = !isDraft && hasStock
@@ -324,7 +325,13 @@ export default function AdminProductos() {
             return (
               <div key={prod.id} className={`${styles.productCard} ${!isAvailable ? styles.disabledCard : ''}`}>
                 <div className={styles.imageHeader}>
-                  <img src={prod.image} alt={prod.name} className={styles.productImg} />
+                  <img
+                    src={prod.image}
+                    alt={prod.name}
+                    className={styles.productImg}
+                    loading="lazy"
+                    decoding="async"
+                  />
                   
                   <div className={styles.badgeTopLeft}>
                     <span className={styles.categoryBadge}>{prod.category || 'Cosmética'}</span>
@@ -409,6 +416,37 @@ export default function AdminProductos() {
           })
         )}
       </div>
+
+      {filteredProducts.length > visibleLimit && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '12px',
+            flexWrap: 'wrap',
+            marginTop: '6px'
+          }}
+        >
+          <span style={{ fontSize: '0.82rem', color: '#A3A3A3' }}>
+            Mostrando {Math.min(visibleLimit, filteredProducts.length)} de {filteredProducts.length} productos
+          </span>
+          <button
+            type="button"
+            className={styles.bulkBtn}
+            onClick={() => setVisibleLimit(prev => prev + 48)}
+          >
+            Cargar 48 más
+          </button>
+          <button
+            type="button"
+            className={styles.cancelBtn}
+            onClick={() => setVisibleLimit(filteredProducts.length)}
+          >
+            Ver todos ({filteredProducts.length})
+          </button>
+        </div>
+      )}
 
       {/* ADD / EDIT PRODUCT MODAL */}
       {showModal && (
