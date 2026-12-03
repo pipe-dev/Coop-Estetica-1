@@ -154,9 +154,8 @@ function Contact() {
     message: ''
   })
 
-  const rawPhone = (businessConfig?.whatsappNumber || businessConfig?.phone || '').replace(/\D/g, '')
+  const rawPhone = (businessConfig?.sponsorWhatsapp || '').replace(/\D/g, '')
   const sponsorPhone = rawPhone ? (rawPhone.startsWith('57') ? rawPhone : `57${rawPhone}`) : ''
-  const businessName = businessConfig?.businessName?.trim() || 'Catheryne Ríos Estética'
 
   useEffect(() => {
     // Step 1: Hold giant emblem at center on solid background for 1.8s
@@ -184,13 +183,13 @@ function Contact() {
     setFormSent(true)
 
     if (!sponsorPhone) {
-      alert('La línea de WhatsApp oficial aún no ha sido configurada.')
+      alert('La línea de WhatsApp del patrocinador aún no ha sido configurada en el panel administrativo.')
       setFormSent(false)
       return
     }
 
     const messageLines = [
-      `*CONSULTA GENERAL - ${businessName.toUpperCase()}*`,
+      `*CONSULTA - PATROCINADOR OFICIAL*`,
       '════════════════════════════',
       '',
       `► *Nombre:* ${formData.name}`,
@@ -200,7 +199,7 @@ function Contact() {
       formData.message ? `► *Detalles / Mensaje:* ${formData.message}` : '',
       '',
       '════════════════════════════',
-      `✦ _Enviado desde el portal web oficial_`
+      `✦ _Enviado desde el portal web_`
     ].filter(Boolean).join('\n')
 
     const whatsappUrl = `https://api.whatsapp.com/send?phone=${sponsorPhone}&text=${encodeURIComponent(messageLines)}`
@@ -329,7 +328,7 @@ function Contact() {
 
               {sponsorPhone && (
                 <a
-                  href={`https://wa.me/${sponsorPhone}?text=${encodeURIComponent('Hola! Me gustaría solicitar información en ' + businessName)}`}
+                  href={`https://wa.me/${sponsorPhone}?text=${encodeURIComponent('Hola! Me gustaría solicitar más información sobre proyectos e inversiones.')}`}
                   target="_blank"
                   rel="noreferrer"
                   className={styles.whatsappCtaBtn}
@@ -498,7 +497,7 @@ function Contact() {
               <>
                 <a href={`tel:${rawPhone}`} className={styles.contactItem}>
                   <Phone size={18} className={styles.contactIcon} />
-                  <span>{businessConfig?.whatsappNumber || businessConfig?.phone}</span>
+                  <span>{businessConfig?.sponsorWhatsapp}</span>
                 </a>
                 <span className={styles.divider}>|</span>
               </>
@@ -538,7 +537,7 @@ function Contact() {
       {/* ── FLOATING WHATSAPP BUTTON ── */}
       {sponsorPhone && (
         <a
-          href={`https://wa.me/${sponsorPhone}?text=${encodeURIComponent('Hola! Me gustaría comunicarme con ' + businessName)}`}
+          href={`https://wa.me/${sponsorPhone}?text=${encodeURIComponent('Hola! Me gustaría solicitar más información.')}`}
           target="_blank"
           rel="noreferrer"
           className={styles.floatingWhatsapp}

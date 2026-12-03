@@ -57,6 +57,7 @@ export default function AdminConfiguracion() {
   // General Form State
   const [businessName, setBusinessName] = useState(businessConfig?.businessName || '')
   const [whatsappNumber, setWhatsappNumber] = useState(businessConfig?.whatsappNumber || '')
+  const [sponsorWhatsapp, setSponsorWhatsapp] = useState(businessConfig?.sponsorWhatsapp || '')
   const [phone, setPhone] = useState(businessConfig?.phone || '')
   const [ownerEmail, setOwnerEmail] = useState(businessConfig?.ownerEmail || '')
   const [adminEmail, setAdminEmail] = useState(businessConfig?.adminEmail || '')
@@ -72,6 +73,7 @@ export default function AdminConfiguracion() {
     if (businessConfig) {
       setBusinessName(businessConfig.businessName || '')
       setWhatsappNumber(businessConfig.whatsappNumber || '')
+      setSponsorWhatsapp(businessConfig.sponsorWhatsapp || '')
       setPhone(businessConfig.phone || '')
       setOwnerEmail(businessConfig.ownerEmail || '')
       setAdminEmail(businessConfig.adminEmail || '')
@@ -119,23 +121,28 @@ export default function AdminConfiguracion() {
   // ----------------------------------------------------
   // GENERAL CONFIG HANDLER
   // ----------------------------------------------------
-  const handleSaveConfig = (e) => {
+  const handleSaveConfig = async (e) => {
     e.preventDefault()
-    updateBusinessConfig({
-      businessName,
-      whatsappNumber,
-      phone,
-      ownerEmail,
-      adminEmail,
-      address,
-      openingHours,
-      instagramUrl,
-      tiktokUrl,
-      facebookUrl,
-      promoBanner
-    })
-    setSavedSuccess(true)
-    setTimeout(() => setSavedSuccess(false), 3500)
+    try {
+      await updateBusinessConfig({
+        businessName,
+        whatsappNumber,
+        ...(currentUserRole === 'OWNER' ? { sponsorWhatsapp } : {}),
+        phone,
+        ownerEmail,
+        adminEmail,
+        address,
+        openingHours,
+        instagramUrl,
+        tiktokUrl,
+        facebookUrl,
+        promoBanner
+      })
+      setSavedSuccess(true)
+      setTimeout(() => setSavedSuccess(false), 3500)
+    } catch (err) {
+      alert(err?.message || 'Error al guardar configuración en el servidor.')
+    }
   }
 
   // ----------------------------------------------------
@@ -495,6 +502,24 @@ export default function AdminConfiguracion() {
                 </div>
               </div>
             </div>
+
+            {currentUserRole === 'OWNER' && (
+              <div className={styles.formGroup}>
+                <label>WhatsApp Independiente del Patrocinador (Exclusivo Owner)</label>
+                <div className={styles.inputWithIcon}>
+                  <FaWhatsapp size={16} />
+                  <input
+                    type="text"
+                    value={sponsorWhatsapp}
+                    onChange={e => setSponsorWhatsapp(e.target.value.replace(/\D/g, ''))}
+                    placeholder="Ej: 3009876543 (Solo números)"
+                  />
+                </div>
+                <small className={styles.hint}>
+                  Número desacoplado de la estética usado únicamente en la página /patrocinador.
+                </small>
+              </div>
+            )}
 
             <div className={styles.formGroup}>
               <label>Dirección Física del Local</label>

@@ -41,6 +41,7 @@ const initialClosedDates = []
 const initialBusinessConfig = {
   businessName: '',
   whatsappNumber: '',
+  sponsorWhatsapp: '',
   phone: '',
   address: '',
   openingHours: '',

@@ -111,10 +111,12 @@ async function runHardeningTests() {
       },
     },
     user: { findFirst: async () => null },
-    businessConfig: {
-      findUnique: async () => ({
+    businessConfig: (() => {
+      let cfg: any = {
         id: 'singleton',
         businessName: 'Catheryne Ríos Estética',
+        whatsappNumber: '3001110000',
+        sponsorWhatsapp: '',
         masterPin: 'secret-plain',
         masterPinHash: 'hash-123',
         adminPin: 'hash-admin',
@@ -122,8 +124,15 @@ async function runHardeningTests() {
         productsAdminPin: 'hash-prod',
         specialistPin: 'hash-spec',
         telemetryPin: '998877',
-      }),
-    },
+      };
+      return {
+        findUnique: async () => cfg,
+        upsert: async ({ update }: any) => {
+          cfg = { ...cfg, ...update };
+          return cfg;
+        },
+      };
+    })(),
     appointment: {
       findMany: async ({ where }: any) => {
         return appointments.filter(a => {
@@ -370,6 +379,12 @@ async function runHardeningTests() {
   assert.strictEqual((adminCfg as any).masterPin, undefined);
   assert.strictEqual((adminCfg as any).masterPinHash, undefined);
   assert.strictEqual((adminCfg as any).telemetryPin, undefined);
+
+  await configService.updateConfig({ sponsorWhatsapp: '+57 311-555-0000' });
+  const pubCfg = await configService.getPublicConfig();
+  assert.strictEqual((pubCfg as any).sponsorWhatsapp, '573115550000', 'Sponsor WhatsApp must sanitize to digits and expose publicly');
+  assert.strictEqual((pubCfg as any).whatsappNumber, '3001110000', 'Clinic WhatsApp remains separate');
+  assert.strictEqual((pubCfg as any).masterPin, undefined);
 
   const mockJwtService: any = {
     sign: (payload: any) => Buffer.from(JSON.stringify(payload)).toString('base64'),

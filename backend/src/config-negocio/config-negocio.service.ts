@@ -34,6 +34,7 @@ export class ConfigNegocioService {
         id: config.id,
         businessName: config.businessName,
         whatsappNumber: config.whatsappNumber,
+        sponsorWhatsapp: config.sponsorWhatsapp || '',
         phone: config.phone,
         address: config.address,
         openingHours: config.openingHours,
@@ -100,6 +101,7 @@ export class ConfigNegocioService {
     const allowedTextFields = [
       'businessName',
       'whatsappNumber',
+      'sponsorWhatsapp',
       'phone',
       'ownerEmail',
       'adminEmail',
@@ -112,7 +114,9 @@ export class ConfigNegocioService {
     ];
     for (const key of allowedTextFields) {
       if (rawData[key] !== undefined && rawData[key] !== null) {
-        cleanData[key] = String(rawData[key]).trim();
+        cleanData[key] = key === 'sponsorWhatsapp'
+          ? String(rawData[key]).replace(/\D/g, '').slice(0, 15)
+          : String(rawData[key]).trim();
       }
     }
 

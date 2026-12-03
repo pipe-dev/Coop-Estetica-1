@@ -42,10 +42,11 @@ model User {
 // 2. CONFIGURACIÓN GLOBAL DEL NEGOCIO & PIN MAESTRO
 // ----------------------------------------------------
 model BusinessConfig {
-  id             String    @id @default("singleton")
-  businessName   String    @default("")
-  whatsappNumber String    @default("")
-  phone          String?   @default("")
+  id              String    @id @default("singleton")
+  businessName    String    @default("")
+  whatsappNumber  String    @default("")
+  sponsorWhatsapp String?   @default("")
+  phone           String?   @default("")
   address        String?   @default("")
   openingHours   String?   @default("")
   instagramUrl   String?   @default("")
