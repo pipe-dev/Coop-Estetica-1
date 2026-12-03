@@ -58,7 +58,7 @@ export default function AdminTelemetria() {
     infoCount: 0,
     recentErrors24h: 0,
     systemHealth: 'OPTIMO',
-    appVersion: 'Versión 2.0',
+    appVersion: `v${import.meta.env.VITE_APP_VERSION || '1.0.0'}`,
     gitCommit: 'main-prod'
   })
   const [loading, setLoading] = useState(false)
@@ -239,7 +239,7 @@ export default function AdminTelemetria() {
       reportText += `REPORTE COMPLETO DE TELEMETRÍA Y LOGS DEL SISTEMA\n`
       reportText += `Catheryne Ríos Estética — Consola de Diagnóstico de Infraestructura\n`
       reportText += `Generado: ${generatedAt}\n`
-      reportText += `Versión: ${stats.appVersion || 'Versión 2.0'} • ${stats.gitCommit || 'main-prod'} | Entorno: Producción\n`
+      reportText += `Versión: ${stats.appVersion || `v${import.meta.env.VITE_APP_VERSION || '1.0.0'}`} • ${stats.gitCommit || 'main-prod'} | Entorno: Producción\n`
       reportText += `Total de registros exportados: ${allLogs.length}\n`
       reportText += `Estado General de Salud: ${stats.systemHealth || 'OPTIMO'}\n`
       reportText += `================================================================================\n\n`
@@ -570,7 +570,7 @@ export default function AdminTelemetria() {
 
             <div className={styles.versionBadge}>
               <Server size={13} />
-              <span>{stats.appVersion || 'Versión 2.0'}</span>
+              <span>{stats.appVersion || `v${import.meta.env.VITE_APP_VERSION || '1.0.0'}`}</span>
               <span className={styles.commitPill}>{stats.gitCommit || 'main-prod'}</span>
             </div>
           </div>

@@ -74,9 +74,22 @@ async function runHardeningTests() {
     { id: 'app-pre-3', clientName: 'C3', clientPhone: '3001112235', serviceId: 'srv-manicure', serviceIds: ['srv-manicure'], serviceName: 'Manicure Semi', specialistId: 'spec-2', specialistName: 'María', date: futureDate, time: '04:00 PM', duration: 60, price: 60000, commissionAmount: 30000, supplyCost: 4000, aestheticAmount: 30000, paymentMethod: 'Efectivo', status: 'Reservada' },
   );
 
+  const systemLogs: any[] = [];
   const mockPrisma: any = {
     $transaction: async (fn: any) => fn(mockPrisma),
     closedDate: { findUnique: async () => null },
+    systemLog: {
+      count: async ({ where }: any = {}) =>
+        systemLogs.filter(log => {
+          if (where?.level) {
+            if (typeof where.level === 'string' && log.level !== where.level) return false;
+            if (Array.isArray(where.level?.in) && !where.level.in.includes(log.level)) return false;
+          }
+          if (where?.timestamp?.gte && new Date(log.timestamp) < new Date(where.timestamp.gte)) return false;
+          if (where?.action?.not && log.action === where.action.not) return false;
+          return true;
+        }).length,
+    },
     serviceCategory: {
       findMany: async () => categories,
     },
@@ -440,6 +453,22 @@ async function runHardeningTests() {
   assert.strictEqual(telAuth.valid, true);
   const telPayload = JSON.parse(Buffer.from(telAuth.accessToken, 'base64').toString('utf8'));
   assert.strictEqual(telPayload.role, 'TELEMETRY', 'Telemetry PIN must NEVER mint OWNER JWT');
+
+  // Telemetry health: ignore simulated testDiagnosticEvent and >90d criticals; sync v1.0.0
+  systemLogs.push(
+    { level: 'critical', action: 'testDiagnosticEvent', timestamp: new Date() },
+    { level: 'critical', action: 'oldOutage', timestamp: new Date(Date.now() - 95 * 24 * 60 * 60 * 1000) },
+  );
+  const telStatsHealthy = await telemetryService.getStats();
+  assert.strictEqual(telStatsHealthy.appVersion, 'v1.0.0');
+  assert.strictEqual(
+    telStatsHealthy.systemHealth,
+    'OPTIMO',
+    'Simulated test events and >90d critical logs must not mark live health CRITICO',
+  );
+  systemLogs.push({ level: 'critical', action: 'realCrash', timestamp: new Date() });
+  const telStatsCritical = await telemetryService.getStats();
+  assert.strictEqual(telStatsCritical.systemHealth, 'CRITICO', 'Real recent critical must mark CRITICO');
 
   const authService = new AuthService(mockPrisma, mockJwtService);
   const bound = await authService.bindSpecialistSession({ role: 'SPECIALIST' }, 'spec-2');

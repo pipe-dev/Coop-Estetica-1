@@ -812,7 +812,7 @@ export const api = {
         infoCount: 0,
         recentErrors24h: 0,
         systemHealth: 'OPTIMO',
-        appVersion: 'Versión 2.0',
+        appVersion: `v${import.meta.env.VITE_APP_VERSION || '1.0.0'}`,
         gitCommit: 'main-prod',
         timestamp: new Date().toISOString(),
       }

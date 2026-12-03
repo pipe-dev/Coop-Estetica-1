@@ -17,7 +17,7 @@ export interface LogEventParams {
   environment?: string;
 }
 
-const APP_VERSION = 'Versión 2.0';
+const APP_VERSION = 'v1.0.0';
 const GIT_COMMIT = 'main-prod';
 const SENSITIVE_KEYS = [
   'password',
@@ -196,26 +196,49 @@ export class TelemetryService {
     try {
       const now = new Date();
       const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      const last90d = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
 
-      const [totalCount, criticalCount, errorCount, warningCount, infoCount, recentErrors] =
-        await Promise.all([
-          this.prisma.systemLog.count(),
-          this.prisma.systemLog.count({ where: { level: 'critical' } }),
-          this.prisma.systemLog.count({ where: { level: 'error' } }),
-          this.prisma.systemLog.count({ where: { level: 'warning' } }),
-          this.prisma.systemLog.count({ where: { level: 'info' } }),
-          this.prisma.systemLog.count({
-            where: {
-              timestamp: { gte: last24h },
-              level: { in: ['critical', 'error'] },
-            },
-          }),
-        ]);
+      const [
+        totalCount,
+        criticalCount,
+        errorCount,
+        warningCount,
+        infoCount,
+        recentErrors,
+        activeCriticalCount,
+        recentWarnings90d,
+      ] = await Promise.all([
+        this.prisma.systemLog.count(),
+        this.prisma.systemLog.count({ where: { level: 'critical' } }),
+        this.prisma.systemLog.count({ where: { level: 'error' } }),
+        this.prisma.systemLog.count({ where: { level: 'warning' } }),
+        this.prisma.systemLog.count({ where: { level: 'info' } }),
+        this.prisma.systemLog.count({
+          where: {
+            timestamp: { gte: last24h },
+            level: { in: ['critical', 'error'] },
+            action: { not: 'testDiagnosticEvent' },
+          },
+        }),
+        this.prisma.systemLog.count({
+          where: {
+            level: 'critical',
+            timestamp: { gte: last90d },
+            action: { not: 'testDiagnosticEvent' },
+          },
+        }),
+        this.prisma.systemLog.count({
+          where: {
+            level: 'warning',
+            timestamp: { gte: last90d },
+          },
+        }),
+      ]);
 
       let systemHealth: 'OPTIMO' | 'ADVERTENCIA' | 'CRITICO' = 'OPTIMO';
-      if (recentErrors > 5 || criticalCount > 0) {
+      if (recentErrors > 5 || activeCriticalCount > 0) {
         systemHealth = 'CRITICO';
-      } else if (recentErrors > 0 || warningCount > 5) {
+      } else if (recentErrors > 0 || recentWarnings90d > 5) {
         systemHealth = 'ADVERTENCIA';
       }
 

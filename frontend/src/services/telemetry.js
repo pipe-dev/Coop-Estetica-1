@@ -10,7 +10,7 @@ const getTelemetryBaseUrl = () => {
   return 'http://localhost:4000/api';
 };
 const API_BASE_URL = getTelemetryBaseUrl();
-const APP_VERSION = 'Versión 2.0';
+const APP_VERSION = `v${import.meta.env.VITE_APP_VERSION || '1.0.0'}`;
 
 const SENSITIVE_KEYS = [
   'password',
@@ -113,6 +113,16 @@ export function initGlobalErrorTelemetry() {
   window.addEventListener('error', (event) => {
     // Ignorar errores triviales de extensiones de navegador
     if (event.filename && (event.filename.includes('chrome-extension') || event.filename.includes('moz-extension'))) {
+      return;
+    }
+    // Ignorar ruido opaco cross-origin ("Script error." sin archivo, línea ni columna)
+    const rawMsg = String(event.message || '').trim().toLowerCase();
+    if (
+      !event.filename &&
+      Number(event.lineno || 0) === 0 &&
+      Number(event.colno || 0) === 0 &&
+      (rawMsg === 'script error.' || rawMsg === 'script error' || !rawMsg)
+    ) {
       return;
     }
     logClientEvent({
