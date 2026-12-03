@@ -53,6 +53,20 @@ const AdminProductos = lazyWithRetry(() => import('./pages/admin/AdminProductos'
 const AdminConfiguracion = lazyWithRetry(() => import('./pages/admin/AdminConfiguracion'))
 const AdminTelemetria = lazyWithRetry(() => import('./pages/admin/AdminTelemetria'))
 
+const ADMIN_ROUTE_TABS = [
+  { path: '/admin', component: AdminDashboard },
+  { path: '/admin/agenda', component: AdminAgenda },
+  { path: '/admin/caja', component: AdminCaja },
+  { path: '/admin/historial', component: AdminHistorial },
+  { path: '/admin/clientes', component: AdminClientes },
+  { path: '/admin/equipo', component: AdminEquipo },
+  { path: '/admin/servicios', component: AdminServicios },
+  { path: '/admin/productos', component: AdminProductos },
+  { path: '/admin/notificaciones', component: AdminNotificaciones },
+  { path: '/admin/configuracion', component: AdminConfiguracion },
+  { path: '/admin/telemetria', component: AdminTelemetria },
+]
+
 // Inicializar telemetría global de runtime en cliente
 initGlobalErrorTelemetry()
 
@@ -92,6 +106,7 @@ function App() {
   }, [isPatrocinador])
 
   const showNavbar = (!isPatrocinador || showDelayedNav) && !isAdmin
+  const routeAnimationKey = isAdmin ? '/admin' : location.pathname
 
   return (
     <>
@@ -100,7 +115,7 @@ function App() {
       <ErrorBoundary>
         <Suspense fallback={<RouteFallback />}>
           <AnimatePresence mode="wait">
-            <Routes location={location} key={location.pathname}>
+            <Routes location={location} key={routeAnimationKey}>
               <Route path="/" element={<PageTransition><Home /></PageTransition>} />
               <Route path="/tienda" element={<PageTransition><Shop /></PageTransition>} />
               <Route path="/servicios" element={<PageTransition><Services /></PageTransition>} />
@@ -110,20 +125,8 @@ function App() {
               <Route path="/patrocinador" element={<PageTransition><Contact /></PageTransition>} />
               <Route path="/contacto" element={<Navigate to="/patrocinador" replace />} />
 
-              {/* ADMIN SUITE ROUTES */}
-              <Route path="/admin" element={<AdminLayout />}>
-                <Route index element={<AdminDashboard />} />
-                <Route path="agenda" element={<AdminAgenda />} />
-                <Route path="caja" element={<AdminCaja />} />
-                <Route path="historial" element={<AdminHistorial />} />
-                <Route path="clientes" element={<AdminClientes />} />
-                <Route path="equipo" element={<AdminEquipo />} />
-                <Route path="servicios" element={<AdminServicios />} />
-                <Route path="productos" element={<AdminProductos />} />
-                <Route path="notificaciones" element={<AdminNotificaciones />} />
-                <Route path="configuracion" element={<AdminConfiguracion />} />
-                <Route path="telemetria" element={<AdminTelemetria />} />
-              </Route>
+              {/* ADMIN SUITE ROUTES (Mantiene las pestañas visitadas vivas en memoria) */}
+              <Route path="/admin/*" element={<AdminLayout adminTabs={ADMIN_ROUTE_TABS} />} />
             </Routes>
           </AnimatePresence>
         </Suspense>

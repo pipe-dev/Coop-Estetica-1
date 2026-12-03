@@ -67,10 +67,16 @@ export default function AdminConfiguracion() {
   const [tiktokUrl, setTiktokUrl] = useState(businessConfig?.tiktokUrl || '')
   const [facebookUrl, setFacebookUrl] = useState(businessConfig?.facebookUrl || '')
   const [promoBanner, setPromoBanner] = useState(businessConfig?.promoBanner || '')
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
 
-  // Sync form state when businessConfig loads or updates
+  const markDirty = (setter) => (val) => {
+    setHasUnsavedChanges(true)
+    setter(val)
+  }
+
+  // Solo sincronizar desde backend si la propietaria no tiene cambios sin guardar
   React.useEffect(() => {
-    if (businessConfig) {
+    if (businessConfig && !hasUnsavedChanges) {
       setBusinessName(businessConfig.businessName || '')
       setWhatsappNumber(businessConfig.whatsappNumber || '')
       setSponsorWhatsapp(businessConfig.sponsorWhatsapp || '')
@@ -84,7 +90,7 @@ export default function AdminConfiguracion() {
       setFacebookUrl(businessConfig.facebookUrl || '')
       setPromoBanner(businessConfig.promoBanner || '')
     }
-  }, [businessConfig])
+  }, [businessConfig, hasUnsavedChanges])
   
   // Status message
   const [savedSuccess, setSavedSuccess] = useState(false)
@@ -138,6 +144,7 @@ export default function AdminConfiguracion() {
         facebookUrl,
         promoBanner
       })
+      setHasUnsavedChanges(false)
       setSavedSuccess(true)
       setTimeout(() => setSavedSuccess(false), 3500)
     } catch (err) {
@@ -467,7 +474,7 @@ export default function AdminConfiguracion() {
               <input 
                 type="text" 
                 value={businessName} 
-                onChange={e => setBusinessName(e.target.value)} 
+                onChange={e => markDirty(setBusinessName)(e.target.value)} 
                 placeholder="Ej: Catheryne Ríos Estética"
                 required 
               />
@@ -481,7 +488,7 @@ export default function AdminConfiguracion() {
                   <input 
                     type="text" 
                     value={whatsappNumber} 
-                    onChange={e => setWhatsappNumber(e.target.value.replace(/\D/g, ''))} 
+                    onChange={e => markDirty(setWhatsappNumber)(e.target.value.replace(/\D/g, ''))} 
                     placeholder="Ej: 3001234567"
                     required 
                   />
@@ -496,7 +503,7 @@ export default function AdminConfiguracion() {
                   <input 
                     type="text" 
                     value={phone} 
-                    onChange={e => setPhone(e.target.value)} 
+                    onChange={e => markDirty(setPhone)(e.target.value)} 
                     placeholder="Ej: 3001234567" 
                   />
                 </div>
@@ -505,18 +512,18 @@ export default function AdminConfiguracion() {
 
             {currentUserRole === 'OWNER' && (
               <div className={styles.formGroup}>
-                <label>WhatsApp Independiente del Patrocinador (Exclusivo Owner)</label>
+                <label>WhatsApp Independiente del Patrocinador · Sol del Río (Exclusivo Owner)</label>
                 <div className={styles.inputWithIcon}>
                   <FaWhatsapp size={16} />
                   <input
                     type="text"
                     value={sponsorWhatsapp}
-                    onChange={e => setSponsorWhatsapp(e.target.value.replace(/\D/g, ''))}
+                    onChange={e => markDirty(setSponsorWhatsapp)(e.target.value.replace(/\D/g, ''))}
                     placeholder="Ej: 3009876543 (Solo números)"
                   />
                 </div>
                 <small className={styles.hint}>
-                  Número desacoplado de la estética usado únicamente en la página /patrocinador.
+                  Número desacoplado de la estética usado únicamente en la página /patrocinador (Sol del Río).
                 </small>
               </div>
             )}
@@ -528,7 +535,7 @@ export default function AdminConfiguracion() {
                 <input 
                   type="text" 
                   value={address} 
-                  onChange={e => setAddress(e.target.value)} 
+                  onChange={e => markDirty(setAddress)(e.target.value)} 
                   placeholder="Ej: Calle 123 #45-67, Barrio El Prado" 
                 />
               </div>
@@ -541,7 +548,7 @@ export default function AdminConfiguracion() {
                 <input 
                   type="text" 
                   value={openingHours} 
-                  onChange={e => setOpeningHours(e.target.value)} 
+                  onChange={e => markDirty(setOpeningHours)(e.target.value)} 
                   placeholder="Ej: Lunes a Sábado: 8:00 AM - 7:00 PM" 
                 />
               </div>
@@ -555,7 +562,7 @@ export default function AdminConfiguracion() {
                   <input 
                     type="email" 
                     value={ownerEmail} 
-                    onChange={e => setOwnerEmail(e.target.value)} 
+                    onChange={e => markDirty(setOwnerEmail)(e.target.value)} 
                     placeholder="Ej: ceo@catherynerios.com" 
                   />
                 </div>
@@ -569,7 +576,7 @@ export default function AdminConfiguracion() {
                   <input 
                     type="email" 
                     value={adminEmail} 
-                    onChange={e => setAdminEmail(e.target.value)} 
+                    onChange={e => markDirty(setAdminEmail)(e.target.value)} 
                     placeholder="Ej: admin@catherynerios.com" 
                   />
                 </div>
@@ -597,7 +604,7 @@ export default function AdminConfiguracion() {
                 <input 
                   type="url" 
                   value={instagramUrl} 
-                  onChange={e => setInstagramUrl(e.target.value)} 
+                  onChange={e => markDirty(setInstagramUrl)(e.target.value)} 
                   placeholder="Ej: https://instagram.com/tu_estetica" 
                 />
               </div>
@@ -611,7 +618,7 @@ export default function AdminConfiguracion() {
                   <input 
                     type="url" 
                     value={tiktokUrl} 
-                    onChange={e => setTiktokUrl(e.target.value)} 
+                    onChange={e => markDirty(setTiktokUrl)(e.target.value)} 
                     placeholder="Ej: https://tiktok.com/@tu_estetica" 
                   />
                 </div>
@@ -624,7 +631,7 @@ export default function AdminConfiguracion() {
                   <input 
                     type="url" 
                     value={facebookUrl} 
-                    onChange={e => setFacebookUrl(e.target.value)} 
+                    onChange={e => markDirty(setFacebookUrl)(e.target.value)} 
                     placeholder="Ej: https://facebook.com/tu_estetica" 
                   />
                 </div>
@@ -636,7 +643,7 @@ export default function AdminConfiguracion() {
               <textarea 
                 rows={3} 
                 value={promoBanner} 
-                onChange={e => setPromoBanner(e.target.value)} 
+                onChange={e => markDirty(setPromoBanner)(e.target.value)} 
                 placeholder="Escribe el texto de la promoción o aviso especial que verán todos los clientes al entrar a la web..."
               />
               <small className={styles.hint}>Se actualiza en tiempo real en la barra superior de la página web.</small>
@@ -772,6 +779,11 @@ export default function AdminConfiguracion() {
 
           {/* SUBMIT BUTTON */}
           <div className={styles.submitRow}>
+            {hasUnsavedChanges && (
+              <span style={{ fontSize: '0.82rem', color: '#FBBF24', marginRight: '12px', fontWeight: 600 }}>
+                Tienes cambios sin guardar
+              </span>
+            )}
             <button type="submit" className={styles.saveMainBtn}>
               <Save size={16} />
               <span>Guardar Configuración General</span>

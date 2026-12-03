@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, Suspense } from 'react'
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { 
@@ -53,27 +53,52 @@ const getTitleForRoute = (pathname) => {
   return 'Dashboard General'
 }
 
-export default function AdminLayout() {
+export default function AdminLayout({ adminTabs = [] }) {
   const navigate = useNavigate()
   const location = useLocation()
   const mainContentRef = useRef(null)
+  const scrollByTabRef = useRef({})
+  const prevPathRef = useRef(location.pathname.replace(/\/+$/, '') || '/admin')
   const [isMoreOpen, setIsMoreOpen] = useState(false)
   const [showSpecialistPickerModal, setShowSpecialistPickerModal] = useState(false)
 
   const { activeCashSession, currentUserRole, currentSpecialistId, setCurrentSpecialistId, teamMembers = [] } = useAdmin()
   const isSpecialist = currentUserRole === 'SPECIALIST'
+  const prevRoleRef = useRef(currentUserRole)
+
+  const normalizedPath = location.pathname.replace(/\/+$/, '') || '/admin'
+  const activeTabPath = adminTabs.some(t => t.path === normalizedPath) ? normalizedPath : '/admin'
+  const [visitedPaths, setVisitedPaths] = useState(() => [activeTabPath])
 
   const activeSpecialistObj = teamMembers.find(m => String(m.id) === String(currentSpecialistId)) || teamMembers[0]
 
-  // Reset scroll to top on route change & close mobile more sheet
+  // Registrar pestañas visitadas para mantener sus borradores y formularios intactos al cambiar de sección
   useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
-    if (mainContentRef.current) {
-      mainContentRef.current.scrollTo({ top: 0, left: 0, behavior: 'instant' })
-      mainContentRef.current.scrollTop = 0
+    setVisitedPaths(prev => (prev.includes(activeTabPath) ? prev : [...prev, activeTabPath]))
+  }, [activeTabPath])
+
+  // Si cambia el rol autenticado, limpiar pestañas previas en memoria por seguridad
+  useEffect(() => {
+    if (prevRoleRef.current !== currentUserRole) {
+      prevRoleRef.current = currentUserRole
+      setVisitedPaths([activeTabPath])
+      scrollByTabRef.current = {}
+    }
+  }, [currentUserRole, activeTabPath])
+
+  // Guardar y restaurar posición de scroll por pestaña & cerrar cajón móvil
+  useEffect(() => {
+    const prevPath = prevPathRef.current
+    if (prevPath !== activeTabPath) {
+      scrollByTabRef.current[prevPath] = window.scrollY || 0
+      prevPathRef.current = activeTabPath
+      const targetY = scrollByTabRef.current[activeTabPath] || 0
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: targetY, left: 0, behavior: 'instant' })
+      })
     }
     setIsMoreOpen(false)
-  }, [location.pathname])
+  }, [activeTabPath])
 
   // Guardia de ruta estricta por rol (Anti-intrusión)
   useEffect(() => {
@@ -281,7 +306,27 @@ export default function AdminLayout() {
 
         {/* MAIN PAGE CONTENT */}
         <main ref={mainContentRef} className={styles.mainContent}>
-          <Outlet />
+          {adminTabs.length > 0 ? (
+            adminTabs
+              .filter(tab => visitedPaths.includes(tab.path))
+              .map(tab => {
+                const TabComponent = tab.component
+                const isActive = tab.path === activeTabPath
+                return (
+                  <div
+                    key={tab.path}
+                    style={{ display: isActive ? 'block' : 'none' }}
+                    aria-hidden={!isActive}
+                  >
+                    <Suspense fallback={<div style={{ padding: '48px 20px', textAlign: 'center', color: '#A3A3A3' }}>Cargando módulo...</div>}>
+                      <TabComponent />
+                    </Suspense>
+                  </div>
+                )
+              })
+          ) : (
+            <Outlet />
+          )}
         </main>
       </div>
 

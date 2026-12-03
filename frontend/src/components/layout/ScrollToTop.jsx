@@ -10,6 +10,9 @@ export default function ScrollToTop() {
   const { pathname } = useLocation()
 
   useEffect(() => {
+    // Las pestañas internas de /admin mantienen su propio estado y posición de scroll
+    if (pathname.startsWith('/admin')) return
+
     // Reset window viewport
     window.scrollTo({
       top: 0,
