@@ -251,7 +251,12 @@ export default function AdminLayout() {
         {/* DESKTOP SIDEBAR */}
         <aside className={styles.sidebar}>
           <div className={styles.sidebarBrand}>
-            <span className={styles.brandSubtitle}>PORTAL ADMINISTRATIVO</span>
+            <div className={styles.brandSubtitleRow}>
+              <span className={styles.brandSubtitle}>PORTAL ADMINISTRATIVO</span>
+              <span className={styles.versionPill} title={`Versión actual del sistema: v${import.meta.env.VITE_APP_VERSION || '1.0.0'}`}>
+                v{import.meta.env.VITE_APP_VERSION || '1.0.0'}
+              </span>
+            </div>
             <span className={styles.brandTitle}>Catheryne Ríos</span>
           </div>
 
@@ -329,7 +334,7 @@ export default function AdminLayout() {
               <div className={styles.moreSheetHeader}>
                 <div className={styles.moreSheetTitleGroup}>
                   <h3 className={styles.moreSheetTitle}>Más Funciones</h3>
-                  <p className={styles.moreSheetSubtitle}>Panel Administrativo Catheryne Ríos</p>
+                  <p className={styles.moreSheetSubtitle}>Panel Administrativo Catheryne Ríos · v{import.meta.env.VITE_APP_VERSION || '1.0.0'}</p>
                 </div>
                 <button
                   type="button"

@@ -550,6 +550,14 @@ export function AdminProvider({ children }) {
     return saved
   }
 
+  const bulkAddProducts = async (bulkPayload) => {
+    const result = await api.bulkCreateProducts(bulkPayload)
+    if (Array.isArray(result?.products) && result.products.length > 0) {
+      setProducts(prev => [...result.products, ...prev])
+    }
+    return result
+  }
+
   const updateProduct = async (id, updatedData) => {
     const saved = await api.updateProduct(id, updatedData)
     setProducts(prev => prev.map(p => p.id === id ? { ...p, ...(saved || updatedData) } : p))
@@ -901,6 +909,7 @@ export function AdminProvider({ children }) {
       // Tienda & Productos
       products,
       addProduct,
+      bulkAddProducts,
       updateProduct,
       deleteProduct,
       toggleProductAvailability,
@@ -986,6 +995,7 @@ const defaultAdminContextFallback = {
   deleteService: () => {},
   products: [],
   addProduct: () => {},
+  bulkAddProducts: () => {},
   updateProduct: () => {},
   deleteProduct: () => {},
   toggleProductAvailability: () => {},

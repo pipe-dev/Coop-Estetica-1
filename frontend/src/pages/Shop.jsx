@@ -22,7 +22,11 @@ function Shop() {
 
   const { addToCart, openCart, totalCount } = useCart()
   const adminCtx = useAdmin()
-  const liveProducts = adminCtx?.products && adminCtx.products.length > 0 ? adminCtx.products : defaultProducts
+  const activeRemoteProducts = useMemo(
+    () => (adminCtx?.products || []).filter(p => p.active !== false && Number(p.price) > 0),
+    [adminCtx?.products]
+  )
+  const liveProducts = activeRemoteProducts.length > 0 ? activeRemoteProducts : defaultProducts
 
   // Extraer categorías dinámicamente de los productos reales creados en el sistema
   const dynamicCategories = useMemo(() => {

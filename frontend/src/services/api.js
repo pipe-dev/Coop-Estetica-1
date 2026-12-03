@@ -315,6 +315,14 @@ export const api = {
     return parseApiJsonOrThrow(res, 'Error al crear producto')
   },
 
+  async bulkCreateProducts(data) {
+    const res = await authFetch(`${API_BASE_URL}/admin/products/bulk`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al subir productos en lote')
+  },
+
   async updateProduct(id, data) {
     const res = await authFetch(`${API_BASE_URL}/admin/products/${id}`, {
       method: 'PUT',

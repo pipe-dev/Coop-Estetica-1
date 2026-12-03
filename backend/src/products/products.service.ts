@@ -30,6 +30,27 @@ export class ProductsService {
     return num;
   }
 
+  normalizeProductImageUrl(raw: unknown): string {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+
+    if (/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\//i.test(trimmed)) {
+      throw new BadRequestException(
+        'Pegaste un enlace de carpeta de Google Drive. Usa enlaces individuales de cada imagen (/file/d/...) o descarga las fotos para subirlas por lote.',
+      );
+    }
+
+    const driveMatch = trimmed.match(
+      /https?:\/\/(?:drive|docs)\.google\.com\/(?:file\/d\/|open\?[^#]*\bid=|uc\?[^#]*\bid=|thumbnail\?[^#]*\bid=)([-\w]{20,})/i,
+    );
+    if (driveMatch?.[1]) {
+      return `https://drive.google.com/thumbnail?id=${driveMatch[1]}&sz=w1000`;
+    }
+
+    return trimmed.slice(0, 2000);
+  }
+
   async getAllPublic() {
     return this.cache.getOrSet('products:public', () =>
       this.prisma.product.findMany({
@@ -79,6 +100,9 @@ export class ProductsService {
       }
     }
     const stock = Math.floor(this.assertNonNegativeNumber(data.stock ?? 0, 'El inventario'));
+    const image = this.normalizeProductImageUrl(data.image);
+    const requestedActive = (data as any).active !== undefined ? Boolean((data as any).active) : true;
+    const isActive = requestedActive && price > 0;
 
     const created = await this.prisma.product.create({
       data: {
@@ -89,14 +113,81 @@ export class ProductsService {
         salePrice,
         stock,
         description: sanitizeString(data.description || '', 800),
-        image: typeof data.image === 'string' ? data.image.trim().slice(0, 2000) : '',
+        image,
         featured: Boolean(data.featured),
         status: stock > 0 ? 'Disponible' : 'Agotado',
-        active: true,
+        active: isActive,
       },
     });
     this.invalidateCache();
     return created;
+  }
+
+  async bulkCreateDrafts(data: {
+    items: Array<{
+      name?: string;
+      brand?: string;
+      category?: string;
+      price?: number;
+      stock?: number;
+      description?: string;
+      image: string;
+      active?: boolean;
+    }>;
+  }) {
+    const items = Array.isArray(data?.items) ? data.items : [];
+    if (items.length === 0) {
+      throw new BadRequestException('Debes enviar al menos un producto o imagen para crear borradores.');
+    }
+    if (items.length > 60) {
+      throw new BadRequestException('Máximo 60 productos por lote para mantener la carga rápida y segura.');
+    }
+
+    const prepared = items.map((item, idx) => {
+      const image = this.normalizeProductImageUrl(item?.image);
+      if (!image) {
+        throw new BadRequestException(`El elemento #${idx + 1} no tiene una imagen o enlace válido.`);
+      }
+
+      const cleanName = sanitizeString(item?.name || '', 120);
+      const name = cleanName.length >= 2 ? cleanName : `Borrador por nombrar #${idx + 1}`;
+      const category = sanitizeString(item?.category || 'facial', 80) || 'facial';
+      const brand = sanitizeString(item?.brand || 'Catheryne Ríos Luxury', 80) || 'Catheryne Ríos Luxury';
+      const price =
+        item?.price !== undefined && item?.price !== null && item?.price !== ('' as any)
+          ? this.assertNonNegativeNumber(item.price, `El precio del elemento #${idx + 1}`)
+          : 0;
+      const stock =
+        item?.stock !== undefined && item?.stock !== null && item?.stock !== ('' as any)
+          ? Math.floor(this.assertNonNegativeNumber(item.stock, `El inventario del elemento #${idx + 1}`))
+          : 0;
+      const active = Boolean(item?.active) && price > 0;
+
+      return {
+        name,
+        brand,
+        category,
+        price,
+        salePrice: null,
+        stock,
+        description: sanitizeString(item?.description || '', 800),
+        image,
+        featured: false,
+        status: stock > 0 ? 'Disponible' : 'Agotado',
+        active,
+      };
+    });
+
+    const created = await this.runTransaction(async (tx) => {
+      const rows = [];
+      for (const row of prepared) {
+        rows.push(await tx.product.create({ data: row }));
+      }
+      return rows;
+    });
+
+    this.invalidateCache();
+    return { createdCount: created.length, products: created };
   }
 
   async update(id: string, data: any) {
@@ -112,7 +203,7 @@ export class ProductsService {
     if (data.brand !== undefined) payload.brand = sanitizeString(data.brand, 80);
     if (data.category !== undefined) payload.category = sanitizeString(data.category, 80);
     if (data.description !== undefined) payload.description = sanitizeString(data.description, 800);
-    if (data.image !== undefined) payload.image = typeof data.image === 'string' ? data.image.trim().slice(0, 2000) : '';
+    if (data.image !== undefined) payload.image = this.normalizeProductImageUrl(data.image);
     if (data.featured !== undefined) payload.featured = Boolean(data.featured);
     if (data.active !== undefined) payload.active = Boolean(data.active);
 
@@ -120,6 +211,9 @@ export class ProductsService {
       ? this.assertNonNegativeNumber(data.price, 'El precio')
       : exists.price;
     if (data.price !== undefined) payload.price = effectivePrice;
+    if (payload.active === true && Number(effectivePrice) <= 0) {
+      throw new BadRequestException('Asigna un precio mayor a $0 antes de activar este producto en la tienda.');
+    }
 
     if (data.salePrice !== undefined) {
       if (data.salePrice === null || data.salePrice === '') {
@@ -151,10 +245,14 @@ export class ProductsService {
 
   async toggleAvailability(id: string) {
     const prod = await this.getById(id);
+    const nextActive = !prod.active;
+    if (nextActive && Number(prod.price) <= 0) {
+      throw new BadRequestException('Asigna un precio mayor a $0 antes de activar este producto en la tienda.');
+    }
     const updated = await this.prisma.product.update({
       where: { id },
       data: {
-        active: !prod.active,
+        active: nextActive,
         status: prod.stock > 0 ? 'Disponible' : 'Agotado',
       },
     });

@@ -159,8 +159,14 @@ async function runHardeningTests() {
       },
     },
     product: {
-      findMany: async () => products,
+      findMany: async ({ where }: any = {}) =>
+        where?.active !== undefined ? products.filter(p => p.active === where.active) : products,
       findUnique: async ({ where }: any) => products.find(p => p.id === where.id) || null,
+      create: async ({ data }: any) => {
+        const row = { id: `prod-${products.length + 1}`, createdAt: new Date(), ...data };
+        products.push(row);
+        return row;
+      },
       update: async ({ where, data }: any) => {
         const idx = products.findIndex(p => p.id === where.id);
         products[idx] = { ...products[idx], ...data };
@@ -316,6 +322,41 @@ async function runHardeningTests() {
   const toggledProd = await productsService.toggleAvailability('prod-1');
   assert.strictEqual(toggledProd.active, false);
   assert.strictEqual(toggledProd.stock, 0, 'toggleAvailability must preserve real stock');
+
+  // Bulk Drafts + Google Drive link normalization + Public Storefront hiding
+  const bulkRes = await productsService.bulkCreateDrafts({
+    items: [
+      { image: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz123/view?usp=sharing' },
+      { name: 'Crema Facial Prueba', image: 'https://i.ibb.co/test/crema.webp', price: 0 },
+    ],
+  });
+  assert.strictEqual(bulkRes.createdCount, 2);
+  assert.strictEqual(
+    bulkRes.products[0].image,
+    'https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQrStUvWxYz123&sz=w1000',
+  );
+  assert.strictEqual(bulkRes.products[0].name, 'Borrador por nombrar #1');
+  assert.strictEqual(bulkRes.products[0].active, false);
+  assert.strictEqual(bulkRes.products[1].active, false);
+
+  const publicProductsAfterDrafts = await productsService.getAllPublic();
+  assert.strictEqual(
+    publicProductsAfterDrafts.some((p: any) => p.active === false || p.id === bulkRes.products[0].id),
+    false,
+    'getAllPublic must NEVER expose $0 draft products',
+  );
+
+  await expectReject(
+    () => productsService.toggleAvailability(bulkRes.products[0].id),
+    'cannot activate $0 draft product without price',
+  );
+
+  await expectReject(
+    () => productsService.bulkCreateDrafts({
+      items: [{ image: 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz' }],
+    }),
+    'Google Drive folder URL rejected with actionable error',
+  );
 
   // Re-check CashService on today + futureDate:
   const todayStr = getTodayBogotaStr();

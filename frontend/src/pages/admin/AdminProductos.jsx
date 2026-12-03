@@ -1,11 +1,20 @@
 import React, { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, Search, Filter, Edit2, Trash2, Eye, EyeOff, Package, DollarSign, CheckCircle2, AlertTriangle, Image as ImageIcon, ShoppingCart, CreditCard, Download } from 'lucide-react'
+import { Plus, Search, Filter, Edit2, Trash2, Eye, EyeOff, Package, DollarSign, CheckCircle2, AlertTriangle, Image as ImageIcon, ShoppingCart, CreditCard, Download, FolderUp } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
 import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString } from '../../utils/currencyUtils'
 import { exportProductsInventory } from '../../utils/exportUtils'
+import { normalizeProductImageUrl } from '../../utils/productMediaUtils'
 import ImageUploader from '../../components/admin/ImageUploader'
+import BulkProductUploaderModal from '../../components/admin/BulkProductUploaderModal'
 import styles from './AdminProductos.module.css'
+
+const BULK_CATEGORIES = [
+  { id: 'facial', name: 'Cuidado Facial' },
+  { id: 'corporal', name: 'Cuidado Corporal' },
+  { id: 'sueros', name: 'Sueros & Elixires' },
+  { id: 'kits', name: 'Kits de Regalo' }
+]
 
 const PRESET_IMAGES = [
   { name: 'Sérum / Elixir', url: 'https://images.unsplash.com/photo-1620916566398-39f1143ab7be?q=80&w=600&auto=format&fit=crop' },
@@ -16,10 +25,12 @@ const PRESET_IMAGES = [
 ]
 
 export default function AdminProductos() {
-  const { products, addProduct, updateProduct, deleteProduct, toggleProductAvailability, sellProduct } = useAdmin()
+  const { products, addProduct, bulkAddProducts, updateProduct, deleteProduct, toggleProductAvailability, sellProduct } = useAdmin()
 
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
+  const [isBulkModalOpen, setIsBulkModalOpen] = useState(false)
+  const [productActive, setProductActive] = useState(true)
 
   // Product Modal State
   const [showModal, setShowModal] = useState(false)
@@ -92,11 +103,12 @@ export default function AdminProductos() {
     setEditingProduct(null)
     setName('')
     setCategory('facial')
-    setBrand('ÁUREA LUXURY')
+    setBrand('Catheryne Ríos Luxury')
     setPriceInput('')
     setStock(10)
     setDescription('')
     setImage(PRESET_IMAGES[0].url)
+    setProductActive(true)
     setShowModal(true)
   }
 
@@ -104,28 +116,45 @@ export default function AdminProductos() {
     setEditingProduct(prod)
     setName(prod.name || '')
     setCategory(prod.category || 'facial')
-    setBrand(prod.brand || 'ÁUREA LUXURY')
-    setPriceInput(formatCOP(prod.price || 0))
+    setBrand(prod.brand || 'Catheryne Ríos Luxury')
+    setPriceInput(prod.price ? formatCOP(prod.price) : '')
     setStock(prod.stock !== undefined ? prod.stock : 10)
     setDescription(prod.description || '')
     setImage(prod.image || PRESET_IMAGES[0].url)
+    // Si es borrador sin precio aún, preselecciona publicar para que al ponerle precio quede activo automáticamente
+    setProductActive(prod.active !== false || Number(prod.price || 0) === 0)
     setShowModal(true)
   }
 
   const handleSubmitForm = async (e) => {
     e.preventDefault()
     const numericPrice = parseCOPInput(priceInput)
-    if (!name || !numericPrice) return
+    if (!name.trim()) return
+    if (productActive && !numericPrice) {
+      alert('Para publicar el producto en la tienda, asigna un precio mayor a $0 COP (o desmarca "Publicar en tienda" para guardarlo como borrador).')
+      return
+    }
+
+    let finalImage = image
+    if (image && image.trim()) {
+      const checkedImg = normalizeProductImageUrl(image)
+      if (!checkedImg.ok) {
+        alert(checkedImg.reason || 'El enlace de imagen no es válido.')
+        return
+      }
+      finalImage = checkedImg.url
+    }
 
     const parsedStock = Math.max(0, parseInt(stock, 10) || 0)
     const productPayload = {
-      name,
+      name: name.trim(),
       category,
       brand,
-      price: numericPrice,
+      price: numericPrice || 0,
       stock: parsedStock,
       description,
-      image,
+      image: finalImage,
+      active: Boolean(productActive && (numericPrice || 0) > 0),
       status: parsedStock > 0 ? 'Disponible' : 'Agotado'
     }
 
@@ -153,17 +182,23 @@ export default function AdminProductos() {
 
   // Filter Logic
   const filteredProducts = products.filter(p => {
-    const matchCat = selectedCategory === 'all' || p.category === selectedCategory
+    const matchCat =
+      selectedCategory === 'all'
+        ? true
+        : selectedCategory === 'drafts'
+        ? p.active === false
+        : p.category === selectedCategory
     const matchSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
                         (p.brand && p.brand.toLowerCase().includes(searchTerm.toLowerCase()))
     return matchCat && matchSearch
   })
 
   // Metrics
+  const draftsCount = products.filter(p => p.active === false).length
   const totalItems = products.length
-  const availableItems = products.filter(p => p.status === 'Disponible' && p.stock > 0).length
+  const availableItems = products.filter(p => p.active !== false && p.status === 'Disponible' && p.stock > 0).length
   const outOfStockItems = products.filter(p => p.status === 'Agotado' || p.stock === 0).length
-  const inventoryValue = products.reduce((acc, p) => acc + (p.price * (p.stock || 0)), 0)
+  const inventoryValue = products.reduce((acc, p) => acc + ((Number(p.price) || 0) * (p.stock || 0)), 0)
 
   return (
     <div className={styles.container}>
@@ -235,6 +270,7 @@ export default function AdminProductos() {
               onChange={e => setSelectedCategory(e.target.value)}
             >
               <option value="all">Todas las Categorías</option>
+              <option value="drafts">Solo Borradores / Ocultos ({draftsCount})</option>
               <option value="facial">Cuidado Facial</option>
               <option value="corporal">Cuidado Corporal</option>
               <option value="sueros">Sueros & Elixires</option>
@@ -259,6 +295,11 @@ export default function AdminProductos() {
             <span>Registrar Venta</span>
           </button>
 
+          <button type="button" className={styles.bulkBtn} onClick={() => setIsBulkModalOpen(true)}>
+            <FolderUp size={16} />
+            <span>Carga Masiva (Drive / Fotos)</span>
+          </button>
+
           <button className={styles.addProductBtn} onClick={handleOpenAddModal}>
             <Plus size={16} />
             <span>Nuevo Producto</span>
@@ -276,7 +317,9 @@ export default function AdminProductos() {
           </div>
         ) : (
           filteredProducts.map(prod => {
-            const isAvailable = prod.status === 'Disponible' && prod.stock > 0
+            const isDraft = prod.active === false
+            const hasStock = prod.status === 'Disponible' && (Number(prod.stock) || 0) > 0
+            const isAvailable = !isDraft && hasStock
 
             return (
               <div key={prod.id} className={`${styles.productCard} ${!isAvailable ? styles.disabledCard : ''}`}>
@@ -288,7 +331,9 @@ export default function AdminProductos() {
                   </div>
 
                   <div className={styles.badgeTopRight}>
-                    {isAvailable ? (
+                    {isDraft ? (
+                      <span className={styles.draftBadge}>BORRADOR (OCULTO)</span>
+                    ) : hasStock ? (
                       <span className={styles.stockBadge}>Stock: {prod.stock} u.</span>
                     ) : (
                       <span className={styles.outOfStockBadge}>AGOTADO</span>
@@ -297,24 +342,35 @@ export default function AdminProductos() {
                 </div>
 
                 <div className={styles.cardBody}>
-                  <span className={styles.brandName}>{prod.brand || 'ÁUREA LUXURY'}</span>
+                  <span className={styles.brandName}>{prod.brand || 'Catheryne Ríos Luxury'}</span>
                   <h4 className={styles.prodTitle}>{prod.name}</h4>
                   <p className={styles.prodDesc}>{prod.description}</p>
+                  {isDraft && (
+                    <div className={styles.draftBannerInline}>
+                      Oculto al público · Completa nombre, precio y stock
+                    </div>
+                  )}
                   
                   <div className={styles.priceRow}>
-                    <span className={styles.priceVal}>${prod.price.toLocaleString()} <small>COP</small></span>
+                    <span className={styles.priceVal}>${Number(prod.price || 0).toLocaleString()} <small>COP</small></span>
                   </div>
                 </div>
 
                 <div className={styles.cardFooterActions}>
                   <button 
                     type="button" 
-                    className={`${styles.toggleBtn} ${isAvailable ? styles.toggleBtnActive : styles.toggleBtnInactive}`}
-                    onClick={() => toggleProductAvailability(prod.id)}
-                    title={isAvailable ? 'Desactivar producto' : 'Activar producto'}
+                    className={`${styles.toggleBtn} ${!isDraft ? styles.toggleBtnActive : styles.toggleBtnInactive}`}
+                    onClick={async () => {
+                      try {
+                        await toggleProductAvailability(prod.id)
+                      } catch (err) {
+                        alert(err?.message || 'No se pudo cambiar la visibilidad del producto.')
+                      }
+                    }}
+                    title={!isDraft ? 'Ocultar de la tienda pública' : 'Publicar producto en tienda'}
                   >
-                    {isAvailable ? <EyeOff size={15} /> : <Eye size={15} />}
-                    <span>{isAvailable ? 'Desactivar' : 'Activar'}</span>
+                    {!isDraft ? <EyeOff size={15} /> : <Eye size={15} />}
+                    <span>{!isDraft ? 'Ocultar' : 'Publicar'}</span>
                   </button>
 
                   {isAvailable && (
@@ -399,13 +455,13 @@ export default function AdminProductos() {
 
               <div className={styles.formRowTwo}>
                 <div className={styles.formGroup}>
-                  <label>Precio ($ COP)</label>
+                  <label>Precio ($ COP) {!productActive ? '(Opcional en Borrador)' : ''}</label>
                   <input
                     type="text"
                     placeholder="Ej. 145.000"
                     value={priceInput}
                     onChange={e => setPriceInput(formatCOPInput(e.target.value))}
-                    required
+                    required={productActive}
                   />
                 </div>
 
@@ -440,6 +496,44 @@ export default function AdminProductos() {
               </div>
 
               <div className={styles.formGroup}>
+                <label>O pegar enlace directo / Google Drive</label>
+                <input
+                  type="url"
+                  placeholder="https://drive.google.com/file/d/.../view"
+                  value={image}
+                  onChange={e => {
+                    const val = e.target.value
+                    const norm = normalizeProductImageUrl(val)
+                    setImage(norm.ok && norm.source === 'google_drive' ? norm.url : val)
+                  }}
+                />
+              </div>
+
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  fontSize: '0.82rem',
+                  color: '#E5E5E5',
+                  background: 'rgba(212, 175, 55, 0.08)',
+                  border: '1px solid rgba(212, 175, 55, 0.25)',
+                  borderRadius: '10px',
+                  padding: '10px 12px',
+                  cursor: 'pointer'
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={productActive}
+                  onChange={e => setProductActive(e.target.checked)}
+                />
+                <span>
+                  Visible en la tienda pública (desmarcar para guardar como <strong>Borrador oculto</strong>)
+                </span>
+              </label>
+
+              <div className={styles.formGroup}>
                 <label>O elegir una imagen predefinida</label>
                 <div className={styles.presetsGrid}>
                   {PRESET_IMAGES.map((preset, idx) => (
@@ -460,7 +554,7 @@ export default function AdminProductos() {
                   Cancelar
                 </button>
                 <button type="submit" className={styles.saveBtn}>
-                  {editingProduct ? 'Guardar Cambios' : 'Publicar Producto'}
+                  {editingProduct ? (productActive ? 'Guardar y Publicar' : 'Guardar Borrador') : (productActive ? 'Publicar Producto' : 'Guardar Borrador')}
                 </button>
               </div>
             </form>
@@ -555,6 +649,13 @@ export default function AdminProductos() {
           </div>
         </div>
       )}
+
+      <BulkProductUploaderModal
+        isOpen={isBulkModalOpen}
+        onClose={() => setIsBulkModalOpen(false)}
+        categories={BULK_CATEGORIES}
+        onBulkSave={bulkAddProducts}
+      />
     </div>
   )
 }
