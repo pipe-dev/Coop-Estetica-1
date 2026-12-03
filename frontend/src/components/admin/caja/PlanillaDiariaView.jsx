@@ -59,7 +59,7 @@ export default function PlanillaDiariaView() {
 
   // Fallback offline resiliente: calcular matriz con el estado local si la API está en espera
   const fallbackMatrix = useMemo(() => {
-    const dayApps = appointments.filter(a => a.date === selectedDate && a.status !== 'Cancelada')
+    const dayApps = appointments.filter(a => a.date === selectedDate && a.status === 'Pagada' && !a.isBlocked)
     const dayTx = transactions.filter(t => {
       const d = typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date)
         ? t.date

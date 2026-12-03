@@ -46,6 +46,13 @@ export class ProductsController {
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS', 'ADMIN_PRODUCTOS')
+  @Post('admin/products/:id/sell')
+  async sellProduct(@Param('id') id: string, @Body() body: { qty?: number; paymentMethod?: string; clientName?: string; notes?: string }) {
+    return this.productsService.sellProduct(id, body);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_PRODUCTOS')
   @Delete('admin/products/:id')
   async deleteProduct(@Param('id') id: string) {

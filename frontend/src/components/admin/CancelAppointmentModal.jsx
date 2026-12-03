@@ -10,21 +10,29 @@ export default function CancelAppointmentModal({ appointment, onClose }) {
   const [reason, setReason] = useState('Clienta canceló con anticipación')
   const [details, setDetails] = useState('')
   const [responsibleName, setResponsibleName] = useState(teamMembers[0]?.name || 'Administración')
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   if (!appointment) return null
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!reason) return
+    if (!reason || isSubmitting) return
 
-    cancelAppointment(appointment.id, {
-      reason,
-      details: details.trim(),
-      responsibleName
-    })
+    setIsSubmitting(true)
+    try {
+      await cancelAppointment(appointment.id, {
+        reason,
+        details: details.trim(),
+        responsibleName
+      })
 
-    alert(`¡Cita de "${appointment.clientName}" anulada correctamente! Se ha registrado el evento de auditoría en el Historial.`)
-    onClose()
+      alert(`¡Cita de "${appointment.clientName}" anulada correctamente! Se ha registrado el evento de auditoría en el Historial.`)
+      onClose()
+    } catch (err) {
+      alert(err?.message || 'No se pudo anular la cita en el servidor. Verifica permisos y conexión.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (

@@ -55,21 +55,27 @@ export default function GiftCardCustomizer({ showTitle = true }) {
     y.set(0)
   }
 
-  const activeValue = customValue ? parseInt(customValue, 10) || 0 : selectedPreset.value
+  const isCustom = !!customValue
+  const activeValue = isCustom ? Math.max(0, parseInt(customValue, 10) || 0) : selectedPreset.value
 
   const handleBuyWhatsApp = (e) => {
     e.preventDefault()
+    if (isCustom && activeValue < 10000) {
+      alert('El valor personalizado mínimo para un Bono de Regalo es de $10.000 COP.')
+      return
+    }
     const cleanPhone = (businessConfig?.whatsappNumber || '').replace(/\D/g, '')
     if (!cleanPhone) {
       alert('La línea de WhatsApp de la estética aún no ha sido configurada en el panel de administración.')
       return
     }
     const sponsorPhone = '57' + cleanPhone
+    const planLabel = isCustom ? 'Experiencia Personalizada' : selectedPreset.name
 
     const messageLines = [
       '🎁 *SOLICITUD DE BONO DE REGALO (GIFT CARD)* 🎁',
       '════════════════════════════',
-      `✦ *Plan:* ${selectedPreset.name}`,
+      `✦ *Plan:* ${planLabel}`,
       `✦ *Valor del Bono:* $${activeValue.toLocaleString()} COP`,
       '',
       `👤 *Para (Destinatario):* ${recipient || 'Persona Especial'}`,
@@ -83,7 +89,6 @@ export default function GiftCardCustomizer({ showTitle = true }) {
     window.open(whatsappUrl, '_blank')
   }
 
-  const isCustom = !!customValue
   const activeTier = isCustom ? 'custom' : selectedPreset.id
   const tierClass = {
     dorada: styles.tierDorada,

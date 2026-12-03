@@ -78,7 +78,7 @@ export const DetailModal = ({ item, type = 'product', onClose, onAction }) => {
                   {isService ? (
                     <div className={styles.durationBadge}>
                       <Clock size={15} />
-                      <span>{item.duration || '60 min'}</span>
+                      <span>{typeof item.duration === 'number' ? `${item.duration} min` : (item.duration || '60 min')}</span>
                     </div>
                   ) : (
                     <div className={styles.ratingBadge}>
@@ -90,7 +90,7 @@ export const DetailModal = ({ item, type = 'product', onClose, onAction }) => {
                 </div>
 
                 <div className={styles.priceRow}>
-                  <span className={styles.price}>{item.price?.toLocaleString()}</span>
+                  <span className={styles.price}>{Number(item.price || 0).toLocaleString()}</span>
                   <span className={styles.currencyCode}>COP</span>
                 </div>
 
@@ -130,16 +130,24 @@ export const DetailModal = ({ item, type = 'product', onClose, onAction }) => {
 
                 {/* CTA Action Bar */}
                 <div className={styles.actionRow}>
-                  <button 
-                    className={styles.mainCtaBtn}
-                    onClick={() => {
-                      if (onAction) onAction(item)
-                      onClose()
-                    }}
-                  >
-                    {isService ? <Calendar size={18} /> : <ShoppingBag size={18} />}
-                    <span>{isService ? 'Reservar Cita Ahora' : 'Añadir al Carrito'}</span>
-                  </button>
+                  {(() => {
+                    const isProductOut = !isService && (item.active === false || item.status === 'Agotado' || (Number(item.stock) || 0) <= 0)
+                    return (
+                      <button
+                        className={styles.mainCtaBtn}
+                        disabled={isProductOut}
+                        style={isProductOut ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+                        onClick={() => {
+                          if (isProductOut) return
+                          if (onAction) onAction(item)
+                          onClose()
+                        }}
+                      >
+                        {isService ? <Calendar size={18} /> : <ShoppingBag size={18} />}
+                        <span>{isService ? 'Reservar Cita Ahora' : isProductOut ? 'Producto Agotado' : 'Añadir al Carrito'}</span>
+                      </button>
+                    )
+                  })()}
                 </div>
               </div>
             </div>

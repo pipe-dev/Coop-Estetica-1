@@ -11,6 +11,7 @@ export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
   const [cashReceived, setCashReceived] = useState(formatCOPInput(totalPrice))
   const [notes, setNotes] = useState('')
   const [saleCompletedData, setSaleCompletedData] = useState(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Comisión Flexible de la Especialista
   const defaultRate = appointment?.commissionRate !== undefined 
@@ -65,42 +66,58 @@ export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
     }
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
+    if (isSubmitting) return
 
     if (paymentMethod === 'Efectivo' && receivedVal < totalPrice) {
       alert(`Monto recibido insuficiente. Faltan $${(totalPrice - receivedVal).toLocaleString()} COP para completar el pago.`)
       return
     }
 
+    const parsedRate = parseFloat(commissionRate) || 0
+    if (parsedRate < 0 || parsedRate > 100 || parsedCommAmount < 0 || parsedCommAmount > totalPrice) {
+      alert(`La comisión ($${parsedCommAmount.toLocaleString()} COP / ${parsedRate}%) no puede superar el valor total cobrado ($${totalPrice.toLocaleString()} COP).`)
+      return
+    }
+
     const receiptNo = `REC-${Date.now().toString().slice(-6)}`
 
-    // Execute state & transaction update in parent/context
-    onConfirm({
-      appointmentId: appointment.id,
-      paymentMethod,
-      totalPrice,
-      cashReceived: paymentMethod === 'Efectivo' ? receivedVal : totalPrice,
-      changeToGive: paymentMethod === 'Efectivo' ? Math.max(0, changeToGive) : 0,
-      notes,
-      receiptNo,
-      commissionRate: parseFloat(commissionRate) || 0,
-      commissionAmount: parsedCommAmount,
-      supplyCost: parsedSupplyCost,
-      aestheticAmount: esteticaGross,
-    })
+    setIsSubmitting(true)
+    try {
+      // Wait for PostgreSQL transaction confirmation before displaying digital receipt
+      await onConfirm({
+        appointmentId: appointment.id,
+        paymentMethod,
+        totalPrice,
+        cashReceived: paymentMethod === 'Efectivo' ? receivedVal : totalPrice,
+        changeToGive: paymentMethod === 'Efectivo' ? Math.max(0, changeToGive) : 0,
+        notes,
+        receiptNo,
+        commissionRate: parsedRate,
+        commissionAmount: parsedCommAmount,
+        supplyCost: parsedSupplyCost,
+        aestheticAmount: esteticaGross,
+      })
 
-    // Advance to Step 2: Digital Receipt & WhatsApp Dispatch
-    setSaleCompletedData({
-      receiptNo,
-      paymentMethod,
-      totalPrice,
-      notes,
-      commissionRate: parseFloat(commissionRate) || 0,
-      commissionAmount: parsedCommAmount,
-      date: appointment.date || getLocalDateString(),
-      time: appointment.time || '10:00 AM'
-    })
+      // Advance to Step 2: Digital Receipt & WhatsApp Dispatch
+      setSaleCompletedData({
+        receiptNo,
+        paymentMethod,
+        totalPrice,
+        notes,
+        commissionRate: parsedRate,
+        commissionAmount: parsedCommAmount,
+        supplyCost: parsedSupplyCost,
+        aestheticAmount: esteticaGross,
+        date: getLocalDateString(),
+        time: new Date().toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' })
+      })
+    } catch (err) {
+      alert(err?.message || 'No se pudo registrar el cobro en Caja. Verifica tu conexión e intenta nuevamente.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   // Generates clean WhatsApp formatted message link
@@ -359,10 +376,10 @@ Esperamos verte pronto para seguir realzando tu belleza y bienestar.`
                 <button
                   type="submit"
                   className={styles.confirmBtn}
-                  disabled={paymentMethod === 'Efectivo' && changeToGive < 0}
+                  disabled={isSubmitting || (paymentMethod === 'Efectivo' && changeToGive < 0)}
                 >
                   <CheckCircle2 size={16} />
-                  <span>Cobrar & Generar Recibo</span>
+                  <span>{isSubmitting ? 'Registrando Cobro...' : 'Cobrar & Generar Recibo'}</span>
                 </button>
               </div>
             </form>

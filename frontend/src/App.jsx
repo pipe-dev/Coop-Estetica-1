@@ -1,5 +1,5 @@
 import { useEffect, useState, lazy, Suspense } from 'react'
-import { Routes, Route, useLocation } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AnimatePresence } from 'framer-motion'
 import Navbar from './components/layout/Navbar'
 import Footer from './components/layout/Footer'
@@ -108,6 +108,7 @@ function App() {
               <Route path="/reservar" element={<PageTransition><Booking /></PageTransition>} />
               <Route path="/gift-cards" element={<PageTransition><GiftCards /></PageTransition>} />
               <Route path="/patrocinador" element={<PageTransition><Contact /></PageTransition>} />
+              <Route path="/contacto" element={<Navigate to="/patrocinador" replace />} />
 
               {/* ADMIN SUITE ROUTES */}
               <Route path="/admin" element={<AdminLayout />}>

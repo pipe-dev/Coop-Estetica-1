@@ -761,10 +761,10 @@ export default function AdminAiCopilot() {
       })
     }
 
-    // 5. PILAR 1: CANCELACIÓN DE CITA
+    // 5. PILAR 1: CANCELACIÓN DE CITA (El backend ya ejecutó la cancelación si data.id existe; evitar doble llamada)
     if (action === 'CANCEL_APPOINTMENT' && data) {
-      if (data.id) {
-        cancelAppointment(data.id, {
+      if (!data.id && data.appointmentId) {
+        cancelAppointment(data.appointmentId, {
           reason: data.cancelReason || data.reason || 'Cancelada por Catheryne AI',
           responsibleName: 'Catheryne AI'
         })

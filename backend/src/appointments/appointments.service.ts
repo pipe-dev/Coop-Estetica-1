@@ -1,7 +1,8 @@
 import { Injectable, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import * as nodemailer from 'nodemailer';
-import { sanitizeString, sanitizePhone, sanitizeEmail } from '../common/utils/sanitizer';
+import { sanitizeString, sanitizePhone, sanitizeEmail, escapeHtml } from '../common/utils/sanitizer';
+import { getTodayBogotaStr, getBogotaMinutesNow, parseBogotaDateToDate } from '../common/utils/bogota-date';
 
 @Injectable()
 export class AppointmentsService {
@@ -9,6 +10,53 @@ export class AppointmentsService {
 
   constructor(private prisma: PrismaService) {
     this.initMailTransporter();
+  }
+
+  private runTransaction<T>(fn: (tx: any) => Promise<T>): Promise<T> {
+    const p = this.prisma as any;
+    if (typeof p.$transaction === 'function') {
+      return p.$transaction(fn, { isolationLevel: 'Serializable' });
+    }
+    return fn(p);
+  }
+
+  private assertValidDateStr(dateStr: unknown): string {
+    if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) {
+      throw new BadRequestException('Formato de fecha inválido. Debe ser YYYY-MM-DD.');
+    }
+    const clean = dateStr.trim();
+    const [y, m, d] = clean.split('-').map(Number);
+    const check = new Date(Date.UTC(y, m - 1, d));
+    if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) {
+      throw new BadRequestException('La fecha proporcionada no existe en el calendario.');
+    }
+    return clean;
+  }
+
+  private parseTimeStrict(tStr: unknown): { minutes: number; formatted: string } {
+    if (typeof tStr !== 'string') {
+      throw new BadRequestException('Formato de hora inválido.');
+    }
+    const clean = tStr.trim();
+    const match = clean.match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+    if (!match) {
+      throw new BadRequestException('Formato de hora inválido. Usa HH:MM AM/PM.');
+    }
+    let h = parseInt(match[1], 10);
+    const m = parseInt(match[2], 10);
+    const ampm = (match[3] || '').toUpperCase();
+    if (m < 0 || m > 59) {
+      throw new BadRequestException('Minutos inválidos en la hora.');
+    }
+    if (ampm) {
+      if (h < 1 || h > 12) throw new BadRequestException('Hora 12h inválida.');
+      if (ampm === 'PM' && h < 12) h += 12;
+      if (ampm === 'AM' && h === 12) h = 0;
+    } else {
+      if (h < 0 || h > 23) throw new BadRequestException('Hora 24h inválida.');
+    }
+    const minutes = h * 60 + m;
+    return { minutes, formatted: this.formatMinutesTo12h(minutes) };
   }
 
   private initMailTransporter() {
@@ -64,10 +112,23 @@ export class AppointmentsService {
   // ----------------------------------------------------
   // DISPONIBILIDAD EN BLOQUE CONTINUO & AUTO-ASIGNACIÓN
   // ----------------------------------------------------
-  async getAvailability(date: string, durationMinutes = 60, specialistId?: string) {
+  async getAvailability(
+    date: string,
+    durationMinutes = 60,
+    specialistId?: string,
+    options: { rejectPast?: boolean } = {},
+  ) {
+    const cleanDate = date ? this.assertValidDateStr(date) : getTodayBogotaStr();
+    const todayStr = getTodayBogotaStr();
+    const rejectPast = Boolean(options?.rejectPast);
+
+    if (rejectPast && cleanDate < todayStr) {
+      return { availableSlots: [], suggestedSpecialistId: null, pastDate: true };
+    }
+
     // Verificar si el día está cerrado (festivo, vacaciones o cierre administrativo)
-    if (date && typeof (this.prisma as any).closedDate?.findUnique === 'function') {
-      const closedDay = await this.prisma.closedDate.findUnique({ where: { date } });
+    if (cleanDate && typeof (this.prisma as any).closedDate?.findUnique === 'function') {
+      const closedDay = await this.prisma.closedDate.findUnique({ where: { date: cleanDate } });
       if (closedDay) {
         return { availableSlots: [], suggestedSpecialistId: null, closed: true, reason: closedDay.reason };
       }
@@ -86,24 +147,33 @@ export class AppointmentsService {
 
     const existingAppointments = await this.prisma.appointment.findMany({
       where: {
-        date,
+        date: cleanDate,
         status: { notIn: ['Cancelada'] },
         specialistId: { in: targetSpecialists.map(s => s.id) },
       },
+    });
+
+    const counts: Record<string, number> = {};
+    targetSpecialists.forEach(s => { counts[s.id] = 0; });
+    existingAppointments.forEach(a => {
+      if (counts[a.specialistId] !== undefined) counts[a.specialistId]++;
     });
 
     // Horario laboral: 8:00 AM (480 min) a 7:00 PM (1140 min)
     const openTimeMin = 8 * 60;
     const closeTimeMin = 19 * 60;
     const intervalStep = 30; // cada 30 min
+    const safeDuration = Math.max(15, Number(durationMinutes) || 60);
+    const minAllowedToday = rejectPast && cleanDate === todayStr ? getBogotaMinutesNow() : -1;
 
     const validSlotsSet = new Set<string>();
+    const slotSuggestions: Record<string, string> = {};
 
-    for (let current = openTimeMin; current + durationMinutes <= closeTimeMin; current += intervalStep) {
-      const slotEnd = current + durationMinutes;
+    for (let current = openTimeMin; current + safeDuration <= closeTimeMin; current += intervalStep) {
+      if (current <= minAllowedToday) continue;
+      const slotEnd = current + safeDuration;
 
-      // Al menos una especialista disponible para el bloque continuo completo
-      const freeSpecialist = targetSpecialists.find(spec => {
+      const freeSpecialists = targetSpecialists.filter(spec => {
         const specApps = existingAppointments.filter(a => a.specialistId === spec.id);
         const hasCollision = specApps.some(app => {
           const appStart = this.parseTimeToMinutes(app.time);
@@ -113,46 +183,47 @@ export class AppointmentsService {
         return !hasCollision;
       });
 
-      if (freeSpecialist) {
-        validSlotsSet.add(this.formatMinutesTo12h(current));
+      if (freeSpecialists.length > 0) {
+        const label = this.formatMinutesTo12h(current);
+        validSlotsSet.add(label);
+        const bestForSlot = freeSpecialists.reduce((prev, curr) =>
+          (counts[curr.id] || 0) < (counts[prev.id] || 0) ? curr : prev,
+        freeSpecialists[0]);
+        slotSuggestions[label] = bestForSlot.id;
       }
     }
 
-    // Auto-selección inteligente por menor carga del día
-    let suggestedSpecialistId = targetSpecialists[0]?.id;
-    if (isAny && targetSpecialists.length > 0) {
-      const counts: Record<string, number> = {};
-      targetSpecialists.forEach(s => { counts[s.id] = 0; });
-      existingAppointments.forEach(a => {
-        if (counts[a.specialistId] !== undefined) counts[a.specialistId]++;
-      });
-
-      suggestedSpecialistId = targetSpecialists.reduce((prev, curr) => {
-        return (counts[curr.id] || 0) < (counts[prev.id] || 0) ? curr : prev;
-      }, targetSpecialists[0]).id;
+    let suggestedSpecialistId: string | null = null;
+    if (validSlotsSet.size > 0) {
+      const firstValidSlot = Array.from(validSlotsSet)[0];
+      suggestedSpecialistId = slotSuggestions[firstValidSlot] || targetSpecialists[0]?.id || null;
     }
 
     return {
       availableSlots: Array.from(validSlotsSet),
       suggestedSpecialistId,
+      slotSuggestions,
     };
   }
 
   // ----------------------------------------------------
-  // PUBLIC BOOKING (Atomic write in PostgreSQL)
+  // PUBLIC & ADMIN BOOKING (Atomic write in PostgreSQL)
   // ----------------------------------------------------
-  async bookAppointment(data: {
-    clientName: string;
-    clientPhone: string;
-    clientEmail?: string;
-    serviceId?: string;
-    serviceIds?: string[];
-    specialistId: string;
-    date: string;
-    time: string;
-    notes?: string;
-  }) {
-    // S.H.I.E.L.D. Pillar 4: Input Sanitization (Anti-XSS & Anti-Bombing)
+  async bookAppointment(
+    data: {
+      clientName: string;
+      clientPhone: string;
+      clientEmail?: string;
+      serviceId?: string;
+      serviceIds?: string[];
+      specialistId: string;
+      date: string;
+      time: string;
+      notes?: string;
+    },
+    options: { rejectPast?: boolean } = {},
+  ) {
+    // S.H.I.E.L.D. Pillar 4: Input Sanitization
     const cleanName = sanitizeString(data.clientName, 100);
     const cleanPhone = sanitizePhone(data.clientPhone);
     const cleanEmail = data.clientEmail ? sanitizeEmail(data.clientEmail) : null;
@@ -165,28 +236,36 @@ export class AppointmentsService {
       throw new BadRequestException('Por favor proporciona un número de teléfono válido.');
     }
 
-    // Verificar si la fecha está marcada como cerrada en el calendario
-    if (data.date && typeof (this.prisma as any).closedDate?.findUnique === 'function') {
-      const closedDay = await this.prisma.closedDate.findUnique({ where: { date: data.date } });
-      if (closedDay) {
-        throw new BadRequestException(`No es posible agendar el ${data.date}: ${closedDay.reason}.`);
-      }
+    const cleanDate = this.assertValidDateStr(data.date);
+    const parsedTime = this.parseTimeStrict(data.time);
+    const rejectPast = Boolean(options?.rejectPast);
+
+    const todayStr = getTodayBogotaStr();
+    if (rejectPast && cleanDate < todayStr) {
+      throw new BadRequestException('No es posible agendar citas en fechas pasadas.');
+    }
+    if (rejectPast && cleanDate === todayStr && parsedTime.minutes <= getBogotaMinutesNow()) {
+      throw new BadRequestException('Esa hora ya pasó en el día de hoy. Selecciona un horario próximo.');
     }
 
-    // 1. Validate services (Single or Multiple)
+    // 1. Validate services (Single or Multiple) without silent dropping
     let targetServices: any[] = [];
     if (data.serviceIds && Array.isArray(data.serviceIds) && data.serviceIds.length > 0) {
+      const uniqueIds = Array.from(new Set(data.serviceIds.map(id => String(id).trim()).filter(Boolean)));
       targetServices = await this.prisma.service.findMany({
-        where: { id: { in: data.serviceIds }, active: true },
+        where: { id: { in: uniqueIds }, active: true },
+        include: { category: { select: { id: true, name: true, active: true } } },
       });
-      if (targetServices.length === 0) {
-        throw new BadRequestException('Los servicios seleccionados no están disponibles.');
+      targetServices = targetServices.filter(s => !(s.category && s.category.active === false));
+      if (targetServices.length === 0 || targetServices.length !== uniqueIds.length) {
+        throw new BadRequestException('Uno o más servicios seleccionados no están disponibles o fueron desactivados.');
       }
     } else if (data.serviceId) {
       const singleService = await this.prisma.service.findUnique({
         where: { id: data.serviceId },
+        include: { category: { select: { id: true, name: true, active: true } } },
       });
-      if (!singleService || !singleService.active) {
+      if (!singleService || !singleService.active || (singleService.category && singleService.category.active === false)) {
         throw new BadRequestException('El servicio seleccionado no está disponible.');
       }
       targetServices = [singleService];
@@ -195,100 +274,139 @@ export class AppointmentsService {
     }
 
     const primaryService = targetServices[0];
+    const resolvedServiceIds = targetServices.map(s => s.id);
     const combinedServiceName = targetServices.map(s => s.name).join(' + ');
     const combinedPrice = targetServices.reduce((sum, s) => sum + (Number(s.price) || 0), 0);
     const combinedDuration = targetServices.reduce((sum, s) => sum + (Number(s.duration) || 45), 0);
-
-    // 2. Validate specialist (Specific or Auto "any")
-    let targetSpecialistId = data.specialistId;
-    if (!targetSpecialistId || targetSpecialistId === 'any') {
-      const allActiveSpecs = await this.prisma.teamMember.findMany({ where: { active: true } });
-      if (allActiveSpecs.length === 0) {
-        throw new BadRequestException('No hay especialistas disponibles en este momento.');
-      }
-      const appsOnDate = await this.prisma.appointment.findMany({
-        where: { date: data.date, status: { notIn: ['Cancelada'] } },
-      });
-      const counts: Record<string, number> = {};
-      allActiveSpecs.forEach(s => { counts[s.id] = 0; });
-      appsOnDate.forEach(a => { if (counts[a.specialistId] !== undefined) counts[a.specialistId]++; });
-      targetSpecialistId = allActiveSpecs.reduce((minSpec, currSpec) => {
-        return (counts[currSpec.id] || 0) < (counts[minSpec.id] || 0) ? currSpec : minSpec;
-      }, allActiveSpecs[0]).id;
-    }
-
-    const specialist = await this.prisma.teamMember.findUnique({
-      where: { id: targetSpecialistId },
-    });
-    if (!specialist || !specialist.active) {
-      throw new BadRequestException('La especialista seleccionada no se encuentra disponible.');
-    }
-
-    // 3. Conflict detection (Continuous Interval Lock)
-    const existingApps = await this.prisma.appointment.findMany({
-      where: {
-        specialistId: targetSpecialistId,
-        date: data.date,
-        status: { notIn: ['Cancelada'] },
-      },
-    });
-
-    const newStartMins = this.parseTimeToMinutes(data.time);
-    const newEndMins = newStartMins + combinedDuration;
-
-    const hasCollision = existingApps.some(app => {
-      const appStartMins = this.parseTimeToMinutes(app.time);
-      const appEndMins = appStartMins + this.getExistingAppointmentDuration(app);
-      return Math.max(newStartMins, appStartMins) < Math.min(newEndMins, appEndMins);
-    });
-
-    if (hasCollision) {
-      throw new BadRequestException('Este horario ya no cuenta con el tiempo continuo suficiente para estos tratamientos con esta especialista.');
-    }
-
-    // 4. Calculate Net Commission for the specialist
-    const commissionPercent = specialist.commissionRate || 45;
-    const netCommission = (combinedPrice * commissionPercent) / 100;
-
-    // 5. Atomic Upsert of Client & Appointment in Supabase PostgreSQL
-    const clientRecord = await this.prisma.client.upsert({
-      where: { phone: cleanPhone },
-      update: {
-        name: cleanName,
-        email: cleanEmail || undefined,
-      },
-      create: {
-        name: cleanName,
-        phone: cleanPhone,
-        email: cleanEmail || null,
-        notes: cleanNotes,
-      },
-    });
-
     const totalSupplyCost = targetServices.reduce((sum, s) => sum + (Number(s.supplyCost) || 0), 0);
 
-    const appointment = await this.prisma.appointment.create({
-      data: {
-        clientName: cleanName,
-        clientPhone: cleanPhone,
-        clientEmail: cleanEmail || null,
-        clientId: clientRecord.id,
-        serviceId: primaryService.id,
-        serviceName: combinedServiceName,
-        specialistId: specialist.id,
-        specialistName: specialist.name,
-        date: data.date,
-        time: data.time,
-        duration: combinedDuration,
-        isBlocked: false,
-        price: combinedPrice,
-        supplyCost: totalSupplyCost,
-        commissionRate: commissionPercent,
-        commissionAmount: netCommission,
-        aestheticAmount: combinedPrice - netCommission,
-        status: 'Reservada',
-      },
-    });
+    const newStartMins = parsedTime.minutes;
+    const newEndMins = newStartMins + combinedDuration;
+
+    if (rejectPast && (newStartMins < 8 * 60 || newEndMins > 19 * 60)) {
+      throw new BadRequestException('El horario seleccionado excede la jornada laboral (8:00 AM - 7:00 PM).');
+    }
+
+    let resultBundle: { appointment: any; specialist: any; netCommission: number };
+    try {
+      resultBundle = await this.runTransaction(async (tx) => {
+        // Verificar si la fecha está cerrada dentro de la transacción
+        if (typeof tx.closedDate?.findUnique === 'function') {
+          const closedDay = await tx.closedDate.findUnique({ where: { date: cleanDate } });
+          if (closedDay) {
+            throw new BadRequestException(`No es posible agendar el ${cleanDate}: ${closedDay.reason}.`);
+          }
+        }
+
+        const existingDateApps = await tx.appointment.findMany({
+          where: {
+            date: cleanDate,
+            status: { notIn: ['Cancelada'] },
+          },
+        });
+
+        let selectedSpecialist: any = null;
+        if (!data.specialistId || data.specialistId === 'any') {
+          const allActiveSpecs = await tx.teamMember.findMany({ where: { active: true } });
+          if (allActiveSpecs.length === 0) {
+            throw new BadRequestException('No hay especialistas disponibles en este momento.');
+          }
+
+          const freeSpecs = allActiveSpecs.filter((spec: any) => {
+            const specApps = existingDateApps.filter((a: any) => a.specialistId === spec.id);
+            return !specApps.some((app: any) => {
+              const appStart = this.parseTimeToMinutes(app.time);
+              const appEnd = appStart + this.getExistingAppointmentDuration(app);
+              return Math.max(newStartMins, appStart) < Math.min(newEndMins, appEnd);
+            });
+          });
+
+          if (freeSpecs.length === 0) {
+            throw new BadRequestException('Lo sentimos, ninguna especialista tiene espacio continuo disponible en ese horario.');
+          }
+
+          const counts: Record<string, number> = {};
+          freeSpecs.forEach((s: any) => { counts[s.id] = 0; });
+          existingDateApps.forEach((a: any) => {
+            if (counts[a.specialistId] !== undefined) counts[a.specialistId]++;
+          });
+
+          selectedSpecialist = freeSpecs.reduce((minSpec: any, currSpec: any) =>
+            (counts[currSpec.id] || 0) < (counts[minSpec.id] || 0) ? currSpec : minSpec,
+          freeSpecs[0]);
+        } else {
+          selectedSpecialist = await tx.teamMember.findUnique({
+            where: { id: data.specialistId },
+          });
+          if (!selectedSpecialist || !selectedSpecialist.active) {
+            throw new BadRequestException('La especialista seleccionada no se encuentra disponible.');
+          }
+          const specApps = existingDateApps.filter((a: any) => a.specialistId === selectedSpecialist.id);
+          const hasCollision = specApps.some((app: any) => {
+            const appStart = this.parseTimeToMinutes(app.time);
+            const appEnd = appStart + this.getExistingAppointmentDuration(app);
+            return Math.max(newStartMins, appStart) < Math.min(newEndMins, appEnd);
+          });
+          if (hasCollision) {
+            throw new BadRequestException('Este horario ya no cuenta con el tiempo continuo suficiente para estos tratamientos con esta especialista.');
+          }
+        }
+
+        const commissionPercent =
+          selectedSpecialist.commissionRate !== undefined && selectedSpecialist.commissionRate !== null
+            ? Number(selectedSpecialist.commissionRate)
+            : 45;
+        const netCommission = Math.round((combinedPrice * commissionPercent) / 100);
+
+        const clientRecord = await tx.client.upsert({
+          where: { phone: cleanPhone },
+          update: {
+            name: cleanName,
+            email: cleanEmail || undefined,
+            ...(cleanNotes ? { notes: cleanNotes } : {}),
+          },
+          create: {
+            name: cleanName,
+            phone: cleanPhone,
+            email: cleanEmail || null,
+            notes: cleanNotes,
+          },
+        });
+
+        const appointment = await tx.appointment.create({
+          data: {
+            clientName: cleanName,
+            clientPhone: cleanPhone,
+            clientEmail: cleanEmail || null,
+            clientId: clientRecord.id,
+            serviceId: primaryService.id,
+            serviceIds: resolvedServiceIds,
+            serviceName: combinedServiceName,
+            specialistId: selectedSpecialist.id,
+            specialistName: selectedSpecialist.name,
+            date: cleanDate,
+            time: parsedTime.formatted,
+            duration: combinedDuration,
+            isBlocked: false,
+            price: combinedPrice,
+            supplyCost: totalSupplyCost,
+            commissionRate: commissionPercent,
+            commissionAmount: netCommission,
+            aestheticAmount: combinedPrice - netCommission,
+            status: 'Reservada',
+          },
+        });
+
+        return { appointment, specialist: selectedSpecialist, netCommission };
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2034') {
+        throw new BadRequestException('Este horario acaba de ser reservado por otra clienta. Por favor selecciona otro turno.');
+      }
+      throw err;
+    }
+
+    const { appointment, specialist, netCommission } = resultBundle;
 
     // 6. Despacho Asíncrono de Correos a las 4 Partes:
     this.dispatchAllAppointmentNotifications({
@@ -299,14 +417,15 @@ export class AppointmentsService {
       specialistId: specialist.id,
       specialistName: specialist.name,
       specialistEmail: specialist.email || undefined,
-      date: data.date,
-      time: data.time,
+      date: cleanDate,
+      time: parsedTime.formatted,
       price: combinedPrice,
       commissionAmount: netCommission,
     }).catch(err => console.warn('Aviso: Envío de correos omitido en desarrollo:', err.message));
 
     // Retorno sanitizado: Omitir comisiones internas en la respuesta al cliente
     const { commissionAmount, ...clientSafeAppointment } = appointment;
+    void commissionAmount;
     return clientSafeAppointment;
   }
 
@@ -405,7 +524,7 @@ export class AppointmentsService {
           <p style="color: #A3A3A3; font-size: 13px; margin: 6px 0 0;">Comprobante Oficial de Reserva</p>
         </div>
 
-        <p style="font-size: 15px; color: #E5E5E5;">Hola <strong>${details.clientName}</strong>,</p>
+        <p style="font-size: 15px; color: #E5E5E5;">Hola <strong>${escapeHtml(details.clientName)}</strong>,</p>
         <p style="font-size: 14px; color: #A3A3A3; line-height: 1.6;">
           Tu experiencia de belleza y bienestar ha sido reservada exitosamente. A continuación encuentras los detalles de tu cita:
         </p>
@@ -414,31 +533,31 @@ export class AppointmentsService {
           <table style="width: 100%; font-size: 14px; color: #FFFFFF; border-collapse: collapse;">
             <tr>
               <td style="padding: 9px 0; color: #888888;">Tratamiento:</td>
-              <td style="padding: 9px 0; font-weight: bold; text-align: right; color: #FFFFFF;">${details.serviceName}</td>
+              <td style="padding: 9px 0; font-weight: bold; text-align: right; color: #FFFFFF;">${escapeHtml(details.serviceName)}</td>
             </tr>
             <tr>
               <td style="padding: 9px 0; color: #888888;">Especialista Asignada:</td>
-              <td style="padding: 9px 0; font-weight: bold; text-align: right; color: #FFFFFF;">${details.specialistName}</td>
+              <td style="padding: 9px 0; font-weight: bold; text-align: right; color: #FFFFFF;">${escapeHtml(details.specialistName)}</td>
             </tr>
             <tr>
               <td style="padding: 9px 0; color: #888888;">Fecha y Hora:</td>
-              <td style="padding: 9px 0; font-weight: bold; text-align: right; color: #D4AF37;">${details.date} a las ${details.time}</td>
+              <td style="padding: 9px 0; font-weight: bold; text-align: right; color: #D4AF37;">${escapeHtml(details.date)} a las ${escapeHtml(details.time)}</td>
             </tr>
             <tr>
               <td style="padding: 9px 0; color: #888888;">Ubicación de la Sede:</td>
-              <td style="padding: 9px 0; text-align: right; color: #D4D4D4;">${details.address}</td>
+              <td style="padding: 9px 0; text-align: right; color: #D4D4D4;">${escapeHtml(details.address)}</td>
             </tr>
             <tr>
               <td style="padding: 12px 0 6px; color: #888888; border-top: 1px solid #333333;">Inversión Total:</td>
               <td style="padding: 12px 0 6px; font-weight: bold; text-align: right; font-size: 17px; color: #D4AF37; border-top: 1px solid #333333;">
-                $${details.price.toLocaleString()} COP
+                $${Number(details.price || 0).toLocaleString()} COP
               </td>
             </tr>
           </table>
         </div>
 
         <p style="font-size: 13px; color: #888888; line-height: 1.5; text-align: center; margin-top: 24px;">
-          Te recomendamos llegar 5 minutos antes de tu cita. Si deseas reagendar o comunicarte con recepción, escríbenos a WhatsApp al <strong>${details.phone}</strong>.
+          Te recomendamos llegar 5 minutos antes de tu cita. Si deseas reagendar o comunicarte con recepción, escríbenos a WhatsApp al <strong>${escapeHtml(details.phone)}</strong>.
         </p>
       </div>
     `;
@@ -478,30 +597,30 @@ export class AppointmentsService {
         <table style="width: 100%; font-size: 14px; color: #E5E5E5; border-collapse: collapse; margin-bottom: 20px;">
           <tr>
             <td style="padding: 8px 0; color: #888888;">Clienta:</td>
-            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${details.clientName} (${details.clientPhone})</td>
+            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${escapeHtml(details.clientName)} (${escapeHtml(details.clientPhone)})</td>
           </tr>
           <tr>
             <td style="padding: 8px 0; color: #888888;">Tratamiento:</td>
-            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${details.serviceName}</td>
+            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${escapeHtml(details.serviceName)}</td>
           </tr>
           <tr>
             <td style="padding: 8px 0; color: #888888;">Especialista:</td>
-            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${details.specialistName}</td>
+            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${escapeHtml(details.specialistName)}</td>
           </tr>
           <tr>
             <td style="padding: 8px 0; color: #888888;">Fecha y Hora:</td>
-            <td style="padding: 8px 0; font-weight: bold; text-align: right; color: #D4AF37;">${details.date} - ${details.time}</td>
+            <td style="padding: 8px 0; font-weight: bold; text-align: right; color: #D4AF37;">${escapeHtml(details.date)} - ${escapeHtml(details.time)}</td>
           </tr>
           <tr>
             <td style="padding: 10px 0; color: #888888; border-top: 1px solid #222;">Ingreso Bruto:</td>
             <td style="padding: 10px 0; font-weight: bold; text-align: right; color: #10B981; font-size: 16px; border-top: 1px solid #222;">
-              +$${details.price.toLocaleString()} COP
+              +$${Number(details.price || 0).toLocaleString()} COP
             </td>
           </tr>
           <tr>
             <td style="padding: 6px 0; color: #888888;">Comisión Especialista:</td>
             <td style="padding: 6px 0; font-weight: bold; text-align: right; color: #F59E0B;">
-              $${details.commissionAmount.toLocaleString()} COP
+              $${Number(details.commissionAmount || 0).toLocaleString()} COP
             </td>
           </tr>
         </table>
@@ -515,7 +634,7 @@ export class AppointmentsService {
     await this.transporter.sendMail({
       from: `"Catheryne Ríos Estética" <${process.env.GMAIL_USER || process.env.MAIL_USER}>`,
       to,
-      subject: `[Nueva Reserva] ${details.clientName} - ${details.serviceName} ($${details.price.toLocaleString()} COP)`,
+      subject: `[Nueva Reserva] ${details.clientName} - ${details.serviceName} ($${Number(details.price || 0).toLocaleString()} COP)`,
       html: htmlContent,
     });
   }
@@ -546,28 +665,28 @@ export class AppointmentsService {
         <table style="width: 100%; font-size: 14px; color: #E5E5E5; border-collapse: collapse; margin-bottom: 20px;">
           <tr>
             <td style="padding: 8px 0; color: #888888;">Clienta:</td>
-            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${details.clientName}</td>
+            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${escapeHtml(details.clientName)}</td>
           </tr>
           <tr>
             <td style="padding: 8px 0; color: #888888;">WhatsApp / Contacto:</td>
-            <td style="padding: 8px 0; font-weight: bold; text-align: right; color: #60A5FA;">${details.clientPhone}</td>
+            <td style="padding: 8px 0; font-weight: bold; text-align: right; color: #60A5FA;">${escapeHtml(details.clientPhone)}</td>
           </tr>
           <tr>
             <td style="padding: 8px 0; color: #888888;">Servicio:</td>
-            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${details.serviceName}</td>
+            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${escapeHtml(details.serviceName)}</td>
           </tr>
           <tr>
             <td style="padding: 8px 0; color: #888888;">Especialista:</td>
-            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${details.specialistName}</td>
+            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${escapeHtml(details.specialistName)}</td>
           </tr>
           <tr>
             <td style="padding: 8px 0; color: #888888;">Fecha y Hora:</td>
-            <td style="padding: 8px 0; font-weight: bold; text-align: right; color: #D4AF37;">${details.date} - ${details.time}</td>
+            <td style="padding: 8px 0; font-weight: bold; text-align: right; color: #D4AF37;">${escapeHtml(details.date)} - ${escapeHtml(details.time)}</td>
           </tr>
           <tr>
             <td style="padding: 10px 0; color: #888888; border-top: 1px solid #222;">Cobro en Recepción:</td>
             <td style="padding: 10px 0; font-weight: bold; text-align: right; color: #10B981; font-size: 15px; border-top: 1px solid #222;">
-              $${details.price.toLocaleString()} COP
+              $${Number(details.price || 0).toLocaleString()} COP
             </td>
           </tr>
         </table>
@@ -600,27 +719,27 @@ export class AppointmentsService {
           <span style="background: rgba(236, 72, 153, 0.2); color: #F472B6; font-size: 11px; font-weight: bold; padding: 4px 10px; border-radius: 9999px; text-transform: uppercase;">
             Tu Agenda de Trabajo
           </span>
-          <h2 style="color: #FFFFFF; font-size: 20px; margin: 10px 0 4px;">Hola ${details.specialistName}, tienes una nueva cita</h2>
+          <h2 style="color: #FFFFFF; font-size: 20px; margin: 10px 0 4px;">Hola ${escapeHtml(details.specialistName)}, tienes una nueva cita</h2>
           <p style="color: #888888; font-size: 13px; margin: 0;">Se ha programado una clienta en tu horario disponible.</p>
         </div>
 
         <table style="width: 100%; font-size: 14px; color: #E5E5E5; border-collapse: collapse; margin-bottom: 20px;">
           <tr>
             <td style="padding: 8px 0; color: #888888;">Clienta:</td>
-            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${details.clientName}</td>
+            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${escapeHtml(details.clientName)}</td>
           </tr>
           <tr>
             <td style="padding: 8px 0; color: #888888;">Tratamiento a Realizar:</td>
-            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${details.serviceName}</td>
+            <td style="padding: 8px 0; font-weight: bold; text-align: right;">${escapeHtml(details.serviceName)}</td>
           </tr>
           <tr>
             <td style="padding: 8px 0; color: #888888;">Fecha y Hora:</td>
-            <td style="padding: 8px 0; font-weight: bold; text-align: right; color: #D4AF37;">${details.date} a las ${details.time}</td>
+            <td style="padding: 8px 0; font-weight: bold; text-align: right; color: #D4AF37;">${escapeHtml(details.date)} a las ${escapeHtml(details.time)}</td>
           </tr>
           <tr>
             <td style="padding: 12px 0 6px; color: #888888; border-top: 1px solid #222;">Tu Ganancia NETA:</td>
             <td style="padding: 12px 0 6px; font-weight: bold; text-align: right; font-size: 17px; color: #F472B6; border-top: 1px solid #222;">
-              +$${details.commissionAmount.toLocaleString()} COP
+              +$${Number(details.commissionAmount || 0).toLocaleString()} COP
             </td>
           </tr>
         </table>
@@ -714,6 +833,20 @@ export class AppointmentsService {
     };
   }
 
+  private findOverlappingAppointment(
+    apps: any[],
+    newStartMins: number,
+    newEndMins: number,
+    excludeId?: string,
+  ) {
+    return apps.find((app: any) => {
+      if (excludeId && app.id === excludeId) return false;
+      const appStart = this.parseTimeToMinutes(app.time);
+      const appEnd = appStart + this.getExistingAppointmentDuration(app);
+      return Math.max(newStartMins, appStart) < Math.min(newEndMins, appEnd);
+    });
+  }
+
   async updateStatus(
     id: string,
     newStatus: string,
@@ -726,39 +859,196 @@ export class AppointmentsService {
       paymentMethod?: string;
     }
   ) {
+    const allowedStatuses = ['Reservada', 'En Atención', 'Pagada', 'Cancelada', 'Bloqueado'];
+    if (!allowedStatuses.includes(newStatus)) {
+      throw new BadRequestException('Estado de cita no válido.');
+    }
+
     const app = await this.prisma.appointment.findUnique({ where: { id } });
     if (!app) throw new NotFoundException('Cita no encontrada.');
 
     if (user?.role === 'SPECIALIST') {
-      if (user.teamMemberId && app.specialistId !== user.teamMemberId) {
+      if (!user.teamMemberId || app.specialistId !== user.teamMemberId) {
         throw new ForbiddenException('Acceso denegado: No estás autorizada para modificar citas de otra especialista.');
       }
       if (newStatus !== 'En Atención') {
         throw new ForbiddenException('Las especialistas solo pueden iniciar atención en su turno; los cobros los registra administración.');
       }
+      if (app.status !== 'Reservada') {
+        throw new BadRequestException(`No es posible iniciar atención sobre una cita en estado "${app.status}".`);
+      }
+      return this.prisma.appointment.update({
+        where: { id },
+        data: { status: 'En Atención' },
+      });
+    }
+
+    if (['Pagada', 'Cancelada', 'Bloqueado'].includes(app.status)) {
+      throw new BadRequestException(`No es posible cambiar el estado de una cita que ya está "${app.status}".`);
     }
 
     const dataToUpdate: any = { status: newStatus };
     if (extraData?.commissionAmount !== undefined && extraData.commissionAmount !== null) {
-      dataToUpdate.commissionAmount = Number(extraData.commissionAmount);
+      const val = Number(extraData.commissionAmount);
+      if (!Number.isFinite(val) || val < 0) throw new BadRequestException('Comisión inválida.');
+      dataToUpdate.commissionAmount = val;
     }
     if (extraData?.commissionRate !== undefined && extraData.commissionRate !== null) {
-      dataToUpdate.commissionRate = Number(extraData.commissionRate);
+      const val = Number(extraData.commissionRate);
+      if (!Number.isFinite(val) || val < 0 || val > 100) throw new BadRequestException('Porcentaje de comisión inválido (0-100).');
+      dataToUpdate.commissionRate = val;
     }
     if (extraData?.supplyCost !== undefined && extraData.supplyCost !== null) {
-      dataToUpdate.supplyCost = Number(extraData.supplyCost);
+      const val = Number(extraData.supplyCost);
+      if (!Number.isFinite(val) || val < 0) throw new BadRequestException('Costo de insumo inválido.');
+      dataToUpdate.supplyCost = val;
     }
     if (extraData?.aestheticAmount !== undefined && extraData.aestheticAmount !== null) {
-      dataToUpdate.aestheticAmount = Number(extraData.aestheticAmount);
+      const val = Number(extraData.aestheticAmount);
+      if (!Number.isFinite(val) || val < 0) throw new BadRequestException('Monto para estética inválido.');
+      dataToUpdate.aestheticAmount = val;
     }
     if (extraData?.paymentMethod) {
-      dataToUpdate.paymentMethod = String(extraData.paymentMethod).trim();
+      dataToUpdate.paymentMethod = sanitizeString(String(extraData.paymentMethod), 60);
     }
 
     return this.prisma.appointment.update({
       where: { id },
       data: dataToUpdate,
     });
+  }
+
+  async payAppointment(
+    id: string,
+    data: {
+      paymentMethod?: string;
+      totalPrice?: number;
+      commissionRate?: number;
+      commissionAmount?: number;
+      supplyCost?: number;
+      aestheticAmount?: number;
+      notes?: string;
+    },
+    user?: any,
+  ) {
+    if (user?.role && !['OWNER', 'ADMIN', 'ADMIN_SERVICIOS'].includes(user.role)) {
+      throw new ForbiddenException('No tienes autorización para registrar cobros de citas.');
+    }
+
+    try {
+      return await this.runTransaction(async (tx) => {
+        const app = await tx.appointment.findUnique({ where: { id } });
+        if (!app) throw new NotFoundException('Cita no encontrada.');
+
+        if (app.status === 'Pagada') {
+          throw new BadRequestException('Esta cita ya se encuentra Pagada. No se puede cobrar dos veces.');
+        }
+        if (app.status === 'Cancelada' || app.status === 'Bloqueado' || app.isBlocked) {
+          throw new BadRequestException(`No es posible cobrar una cita en estado "${app.status}".`);
+        }
+
+        if (typeof tx.transaction?.findUnique === 'function') {
+          const existingTx = await tx.transaction.findUnique({ where: { appointmentId: id } });
+          if (existingTx) {
+            throw new BadRequestException('Ya existe un movimiento en caja vinculado a esta cita.');
+          }
+        }
+
+        const totalPrice = data.totalPrice !== undefined && data.totalPrice !== null
+          ? Number(data.totalPrice)
+          : Number(app.price || 0);
+        if (!Number.isFinite(totalPrice) || totalPrice < 0) {
+          throw new BadRequestException('El valor total a cobrar debe ser un número válido mayor o igual a 0.');
+        }
+
+        const supplyCost = data.supplyCost !== undefined && data.supplyCost !== null
+          ? Number(data.supplyCost)
+          : Number(app.supplyCost || 0);
+        if (!Number.isFinite(supplyCost) || supplyCost < 0) {
+          throw new BadRequestException('El costo de insumos no puede ser negativo.');
+        }
+
+        const commissionRate = data.commissionRate !== undefined && data.commissionRate !== null
+          ? Number(data.commissionRate)
+          : Number(app.commissionRate || 0);
+        if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
+          throw new BadRequestException('El porcentaje de comisión debe estar entre 0 y 100.');
+        }
+
+        const commissionAmount = data.commissionAmount !== undefined && data.commissionAmount !== null
+          ? Number(data.commissionAmount)
+          : Number(app.commissionAmount || 0);
+        if (!Number.isFinite(commissionAmount) || commissionAmount < 0 || commissionAmount > totalPrice) {
+          throw new BadRequestException('La comisión no puede ser negativa ni superar el valor cobrado.');
+        }
+
+        const aestheticAmount = data.aestheticAmount !== undefined && data.aestheticAmount !== null
+          ? Number(data.aestheticAmount)
+          : Math.max(0, totalPrice - commissionAmount);
+        if (!Number.isFinite(aestheticAmount) || aestheticAmount < 0) {
+          throw new BadRequestException('El margen de la estética no puede ser negativo.');
+        }
+
+        const paymentMethod = sanitizeString(data.paymentMethod || 'Efectivo', 60) || 'Efectivo';
+
+        const updatedAppointment = await tx.appointment.update({
+          where: { id },
+          data: {
+            status: 'Pagada',
+            price: totalPrice,
+            commissionRate,
+            commissionAmount,
+            supplyCost,
+            aestheticAmount,
+            paymentMethod,
+          },
+        });
+
+        let transaction: any = null;
+        if (typeof tx.transaction?.create === 'function') {
+          let activeSession: any = null;
+          if (typeof tx.cashSession?.findFirst === 'function') {
+            activeSession = await tx.cashSession.findFirst({
+              where: { status: 'Abierta' },
+              orderBy: { openedAt: 'desc' },
+            });
+          }
+
+          const baseDesc = data.notes
+            ? `${app.serviceName} - ${app.clientName} (${data.notes})`
+            : `Cobro Servicio: ${app.serviceName} - ${app.clientName}`;
+
+          transaction = await tx.transaction.create({
+            data: {
+              sessionId: activeSession?.id || null,
+              appointmentId: id,
+              type: 'Ingreso',
+              category: 'Servicio Estético',
+              amount: totalPrice,
+              paymentMethod,
+              description: sanitizeString(baseDesc, 250),
+              specialistId: app.specialistId || null,
+              specialistName: app.specialistName || null,
+              date: new Date(),
+            },
+          });
+        }
+
+        return {
+          ...updatedAppointment,
+          appointment: updatedAppointment,
+          transaction,
+        };
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        throw new BadRequestException('Esta cita ya fue cobrada en otro proceso simultáneo.');
+      }
+      if (err?.code === 'P2034') {
+        throw new BadRequestException('Conflicto de concurrencia al cobrar la cita. Intenta de nuevo.');
+      }
+      throw err;
+    }
   }
 
   async blockSlot(data: {
@@ -769,92 +1059,267 @@ export class AppointmentsService {
     reason?: string;
     notes?: string;
   }) {
-    const specialist = await this.prisma.teamMember.findUnique({
-      where: { id: data.specialistId },
-    });
-    if (!specialist) {
-      throw new NotFoundException('Especialista no encontrada.');
+    const cleanDate = this.assertValidDateStr(data.date);
+    const startParsed = this.parseTimeStrict(data.startTime);
+    const endParsed = this.parseTimeStrict(data.endTime);
+
+    if (endParsed.minutes <= startParsed.minutes) {
+      throw new BadRequestException('La hora de fin del bloqueo debe ser posterior a la hora de inicio.');
     }
 
-    const startMins = this.parseTimeToMinutes(data.startTime);
-    const endMins = this.parseTimeToMinutes(data.endTime);
-    const duration = endMins > startMins ? endMins - startMins : 60;
+    const duration = endParsed.minutes - startParsed.minutes;
     const finalReason = sanitizeString(data.reason || 'Permiso / Almuerzo', 80);
     const cleanNotes = data.notes ? sanitizeString(data.notes, 300) : 'Bloqueo de Horario';
 
-    return this.prisma.appointment.create({
-      data: {
-        clientName: `🚫 Espacio Bloqueado (${finalReason})`,
-        clientPhone: 'N/A',
-        serviceId: null,
-        serviceName: `[${finalReason}] ${cleanNotes}`,
-        specialistId: specialist.id,
-        specialistName: specialist.name,
-        date: data.date,
-        time: `${data.startTime} - ${data.endTime}`,
-        duration,
-        isBlocked: true,
-        price: 0,
-        commissionAmount: 0,
-        supplyCost: 0,
-        aestheticAmount: 0,
-        status: 'Bloqueado',
-      },
+    return this.runTransaction(async (tx) => {
+      if (typeof tx.closedDate?.findUnique === 'function') {
+        const closedDay = await tx.closedDate.findUnique({ where: { date: cleanDate } });
+        if (closedDay) {
+          throw new BadRequestException(`El día ${cleanDate} ya figura cerrado (${closedDay.reason}).`);
+        }
+      }
+
+      const specialist = await tx.teamMember.findUnique({
+        where: { id: data.specialistId },
+      });
+      if (!specialist) {
+        throw new NotFoundException('Especialista no encontrada.');
+      }
+
+      const existingApps = await tx.appointment.findMany({
+        where: {
+          date: cleanDate,
+          specialistId: specialist.id,
+          status: { notIn: ['Cancelada'] },
+        },
+      });
+
+      const clash = this.findOverlappingAppointment(existingApps, startParsed.minutes, endParsed.minutes);
+      if (clash) {
+        throw new BadRequestException(`Conflicto de horario: ${specialist.name} ya tiene una reserva/bloqueo a las ${clash.time}.`);
+      }
+
+      return tx.appointment.create({
+        data: {
+          clientName: `🚫 Espacio Bloqueado (${finalReason})`,
+          clientPhone: 'N/A',
+          serviceId: null,
+          serviceName: `[${finalReason}] ${cleanNotes}`,
+          specialistId: specialist.id,
+          specialistName: specialist.name,
+          date: cleanDate,
+          time: `${startParsed.formatted} - ${endParsed.formatted}`,
+          duration,
+          isBlocked: true,
+          price: 0,
+          commissionAmount: 0,
+          supplyCost: 0,
+          aestheticAmount: 0,
+          status: 'Bloqueado',
+        },
+      });
     });
   }
 
   async updateAppointment(id: string, data: any) {
-    const exists = await this.prisma.appointment.findUnique({ where: { id } });
-    if (!exists) throw new NotFoundException('Cita no encontrada.');
+    return this.runTransaction(async (tx) => {
+      const exists = await tx.appointment.findUnique({ where: { id } });
+      if (!exists) throw new NotFoundException('Cita no encontrada.');
 
-    const updatePayload: any = {};
-    if (data.clientName !== undefined) updatePayload.clientName = sanitizeString(data.clientName, 120);
-    if (data.clientPhone !== undefined) updatePayload.clientPhone = String(data.clientPhone);
-    if (data.serviceId !== undefined) updatePayload.serviceId = data.serviceId || null;
-    if (data.serviceName !== undefined) updatePayload.serviceName = sanitizeString(data.serviceName, 180);
-    if (data.specialistId !== undefined) updatePayload.specialistId = data.specialistId;
-    if (data.specialistName !== undefined) updatePayload.specialistName = sanitizeString(data.specialistName, 100);
-    if (data.date !== undefined) updatePayload.date = data.date;
-    if (data.time !== undefined) {
-      updatePayload.time = data.time;
-      if (exists.isBlocked && typeof data.time === 'string' && data.time.includes('-')) {
-        const [s, e] = data.time.split('-').map((x: string) => x.trim());
-        const d = this.parseTimeToMinutes(e) - this.parseTimeToMinutes(s);
-        if (d > 0) updatePayload.duration = d;
+      if (data.status === 'Pagada' && exists.status !== 'Pagada') {
+        throw new BadRequestException('Usa el botón "Cobrar Venta" en Caja/Agenda para cobrar y marcar la cita como Pagada.');
       }
-    }
-    if (data.price !== undefined) updatePayload.price = Number(data.price) || 0;
-    if (data.status !== undefined) updatePayload.status = data.status;
 
-    return this.prisma.appointment.update({
-      where: { id },
-      data: updatePayload,
+      if (exists.status === 'Pagada' && data.price !== undefined && Number(data.price) !== exists.price) {
+        throw new BadRequestException('No es posible modificar el valor de una cita que ya fue cobrada.');
+      }
+
+      const cleanDate = data.date !== undefined ? this.assertValidDateStr(data.date) : exists.date;
+      if (data.date !== undefined && cleanDate !== exists.date && typeof tx.closedDate?.findUnique === 'function') {
+        const closedDay = await tx.closedDate.findUnique({ where: { date: cleanDate } });
+        if (closedDay) {
+          throw new BadRequestException(`El día ${cleanDate} está cerrado en el calendario (${closedDay.reason}).`);
+        }
+      }
+
+      const updatePayload: any = {};
+      if (data.clientName !== undefined) {
+        const name = sanitizeString(data.clientName, 120);
+        if (!name || name.length < 2) throw new BadRequestException('Nombre de clienta inválido.');
+        updatePayload.clientName = name;
+      }
+      if (data.clientPhone !== undefined) {
+        updatePayload.clientPhone = exists.isBlocked ? 'N/A' : sanitizePhone(String(data.clientPhone));
+      }
+      if (data.date !== undefined) updatePayload.date = cleanDate;
+
+      let targetDuration = this.getExistingAppointmentDuration(exists);
+      let targetSpecialistId = exists.specialistId;
+
+      if (data.specialistId !== undefined && data.specialistId !== exists.specialistId) {
+        const spec = await tx.teamMember.findUnique({ where: { id: data.specialistId } });
+        if (!spec || !spec.active) {
+          throw new BadRequestException('La especialista seleccionada no existe o está inactiva.');
+        }
+        targetSpecialistId = spec.id;
+        updatePayload.specialistId = spec.id;
+        updatePayload.specialistName = spec.name;
+        if (!exists.isBlocked && exists.status !== 'Pagada') {
+          const basePrice = data.price !== undefined ? Number(data.price) : exists.price;
+          const rate = Number(spec.commissionRate) || 0;
+          const comm = Math.round((basePrice * rate) / 100);
+          updatePayload.commissionRate = rate;
+          updatePayload.commissionAmount = comm;
+          updatePayload.aestheticAmount = Math.max(0, basePrice - comm);
+        }
+      } else if (data.specialistName !== undefined) {
+        updatePayload.specialistName = sanitizeString(data.specialistName, 100);
+      }
+
+      if (data.serviceId !== undefined && data.serviceId !== exists.serviceId && data.serviceId) {
+        const srv = await tx.service.findUnique({ where: { id: data.serviceId } });
+        if (!srv || !srv.active) {
+          throw new BadRequestException('El servicio seleccionado no existe o está inactivo.');
+        }
+        updatePayload.serviceId = srv.id;
+        updatePayload.serviceIds = [srv.id];
+        updatePayload.serviceName = srv.name;
+        targetDuration = Number(srv.duration) || 60;
+        updatePayload.duration = targetDuration;
+        if (data.price === undefined && exists.status !== 'Pagada') {
+          updatePayload.price = Number(srv.price) || 0;
+          updatePayload.supplyCost = Number(srv.supplyCost) || 0;
+        }
+      } else {
+        if (data.serviceId !== undefined) updatePayload.serviceId = data.serviceId || null;
+        if (data.serviceName !== undefined) updatePayload.serviceName = sanitizeString(data.serviceName, 180);
+      }
+
+      if (data.price !== undefined) {
+        const numPrice = Number(data.price);
+        if (!Number.isFinite(numPrice) || numPrice < 0) {
+          throw new BadRequestException('El precio no puede ser negativo.');
+        }
+        updatePayload.price = numPrice;
+      }
+
+      let startMins = this.parseTimeToMinutes(exists.time);
+      if (data.time !== undefined) {
+        if (exists.isBlocked && typeof data.time === 'string' && data.time.includes('-')) {
+          const [s, e] = data.time.split('-').map((x: string) => x.trim());
+          const sp = this.parseTimeStrict(s);
+          const ep = this.parseTimeStrict(e);
+          if (ep.minutes <= sp.minutes) {
+            throw new BadRequestException('La hora de fin del bloqueo debe ser posterior al inicio.');
+          }
+          startMins = sp.minutes;
+          targetDuration = ep.minutes - sp.minutes;
+          updatePayload.time = `${sp.formatted} - ${ep.formatted}`;
+          updatePayload.duration = targetDuration;
+        } else {
+          const parsed = this.parseTimeStrict(data.time);
+          startMins = parsed.minutes;
+          updatePayload.time = parsed.formatted;
+        }
+      }
+
+      if (data.status !== undefined) {
+        if (['Pagada', 'Reservada', 'En Atención', 'Cancelada', 'Bloqueado'].includes(data.status)) {
+          updatePayload.status = data.status;
+        }
+      }
+
+      // Check schedule overlap whenever date, time, specialist, or service duration changes on active slots
+      const scheduleChanged = data.date !== undefined || data.time !== undefined || data.specialistId !== undefined || data.serviceId !== undefined;
+      if (scheduleChanged && exists.status !== 'Cancelada') {
+        const sameDayApps = await tx.appointment.findMany({
+          where: {
+            date: cleanDate,
+            specialistId: targetSpecialistId,
+            status: { notIn: ['Cancelada'] },
+          },
+        });
+        const clash = this.findOverlappingAppointment(sameDayApps, startMins, startMins + targetDuration, id);
+        if (clash) {
+          throw new BadRequestException(`Conflicto de horario: Ya existe una cita o bloqueo a las ${clash.time} en esa fecha.`);
+        }
+      }
+
+      return tx.appointment.update({
+        where: { id },
+        data: updatePayload,
+      });
     });
   }
 
   async deleteAppointment(id: string) {
-    const exists = await this.prisma.appointment.findUnique({ where: { id } });
-    if (!exists) throw new NotFoundException('Cita no encontrada.');
-    return this.prisma.appointment.delete({ where: { id } });
+    return this.runTransaction(async (tx) => {
+      const exists = await tx.appointment.findUnique({ where: { id } });
+      if (!exists) throw new NotFoundException('Cita no encontrada.');
+      if (exists.status === 'Pagada' && typeof tx.transaction?.findUnique === 'function') {
+        const linkedTx = await tx.transaction.findUnique({ where: { appointmentId: id } });
+        if (linkedTx) {
+          throw new BadRequestException('No se puede eliminar físicamente una cita ya cobrada. Anúlala con autorización de Propietaria para conservar auditoría.');
+        }
+      }
+      return tx.appointment.delete({ where: { id } });
+    });
   }
 
   async cancelAppointment(id: string, cancelData: { reason?: string; details?: string; canceledBy?: string }, user?: any) {
-    const app = await this.prisma.appointment.findUnique({ where: { id } });
-    if (!app) throw new NotFoundException('Cita no encontrada.');
+    return this.runTransaction(async (tx) => {
+      const app = await tx.appointment.findUnique({ where: { id } });
+      if (!app) throw new NotFoundException('Cita no encontrada.');
 
-    if (user?.role === 'SPECIALIST' && (!user.teamMemberId || app.specialistId !== user.teamMemberId)) {
-      throw new ForbiddenException('Acceso denegado: No estás autorizada para cancelar citas de otra especialista.');
-    }
+      if (user?.role === 'SPECIALIST' && (!user.teamMemberId || app.specialistId !== user.teamMemberId)) {
+        throw new ForbiddenException('Acceso denegado: No estás autorizada para cancelar citas de otra especialista.');
+      }
 
-    return this.prisma.appointment.update({
-      where: { id },
-      data: {
-        status: 'Cancelada',
-        cancelReason: cancelData.reason || 'Cancelación de Cita',
-        cancelDetails: cancelData.details || '',
-        canceledBy: cancelData.canceledBy || 'Administración',
-        canceledAt: new Date(),
-      },
+      if (app.status === 'Cancelada') {
+        throw new BadRequestException('Esta cita ya se encuentra cancelada.');
+      }
+
+      if (app.status === 'Pagada' && user?.role && user.role !== 'OWNER') {
+        throw new ForbiddenException('Solo la Propietaria (OWNER) puede anular una cita ya cobrada.');
+      }
+
+      const updated = await tx.appointment.update({
+        where: { id },
+        data: {
+          status: 'Cancelada',
+          cancelReason: sanitizeString(cancelData.reason || 'Cancelación de Cita', 120),
+          cancelDetails: sanitizeString(cancelData.details || '', 300),
+          canceledBy: sanitizeString(cancelData.canceledBy || user?.name || 'Administración', 100),
+          canceledAt: new Date(),
+        },
+      });
+
+      if (typeof tx.transaction?.findUnique === 'function') {
+        const linkedTx = await tx.transaction.findUnique({ where: { appointmentId: id } });
+        if (linkedTx && typeof tx.transaction?.delete === 'function') {
+          await tx.transaction.delete({ where: { id: linkedTx.id } });
+        }
+      }
+
+      if (app.status === 'Pagada' && typeof tx.securityAuditLog?.create === 'function') {
+        await tx.securityAuditLog.create({
+          data: {
+            userId: user?.id || null,
+            userRole: user?.role || null,
+            action: 'APPOINTMENT_VOIDED',
+            details: JSON.stringify({
+              appointmentId: app.id,
+              clientName: app.clientName,
+              serviceName: app.serviceName,
+              price: app.price,
+              reason: cancelData.reason || 'Anulación Administrativa',
+              canceledBy: cancelData.canceledBy || user?.name || 'OWNER',
+            }),
+          },
+        });
+      }
+
+      return updated;
     });
   }
 }

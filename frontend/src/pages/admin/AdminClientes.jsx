@@ -1,19 +1,22 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { Users, Phone, Plus, Search, Calendar, DollarSign, FileText, Star, Clock, UserPlus, ExternalLink, Download } from 'lucide-react'
+import { Users, Phone, Plus, Search, Calendar, DollarSign, FileText, Star, Clock, UserPlus, ExternalLink, Download, Edit2, Trash2 } from 'lucide-react'
 import { FaWhatsapp } from 'react-icons/fa6'
 import { useAdmin } from '../../context/AdminContext'
+import api from '../../services/api'
 import { exportClientsDirectory } from '../../utils/exportUtils'
 import { getLocalDateString } from '../../utils/currencyUtils'
 import styles from './AdminClientes.module.css'
 
 export default function AdminClientes() {
-  const { clients, appointments, transactions, addClient } = useAdmin()
+  const { clients, appointments, addClient, updateClient, deleteClient } = useAdmin()
   const [searchTerm, setSearchTerm] = useState('')
+  const [remoteSearchClients, setRemoteSearchClients] = useState(null)
   const [selectedClientForHistory, setSelectedClientForHistory] = useState(null)
   
-  // Add client modal
+  // Add / Edit client modal
   const [showAddModal, setShowAddModal] = useState(false)
+  const [editingClient, setEditingClient] = useState(null)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
@@ -21,20 +24,44 @@ export default function AdminClientes() {
 
   const todayStr = getLocalDateString()
 
+  // Debounced backend search so directories > 300 clients remain fully searchable
+  useEffect(() => {
+    const q = searchTerm.trim()
+    if (!q) {
+      setRemoteSearchClients(null)
+      return
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.getClients(q, 300)
+        if (Array.isArray(res)) {
+          setRemoteSearchClients(res)
+        }
+      } catch (e) {}
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [searchTerm])
+
+  const sourceClients = searchTerm.trim() && Array.isArray(remoteSearchClients)
+    ? remoteSearchClients
+    : clients
+
   // Calculate stats for each client
-  const enrichedClients = clients.map(client => {
-    // Find all appointments matching client name or phone
-    const clientApps = appointments.filter(a => 
-      a.clientName.toLowerCase() === client.name.toLowerCase() || 
+  const enrichedClients = sourceClients.map(client => {
+    const backendApps = Array.isArray(client.appointments) ? client.appointments : []
+    const localApps = appointments.filter(a => 
+      (a.clientName && client.name && a.clientName.toLowerCase() === client.name.toLowerCase()) || 
       (a.clientPhone && client.phone && a.clientPhone.replace(/\D/g, '') === client.phone.replace(/\D/g, ''))
     )
+    const appMap = new Map()
+    ;[...backendApps, ...localApps].forEach(a => { if (a?.id) appMap.set(a.id, a) })
+    const clientApps = Array.from(appMap.values())
 
     const completedApps = clientApps.filter(a => a.status === 'Pagada')
     const totalSpent = completedApps.reduce((acc, a) => acc + (a.price || 0), 0)
     
-    // Sort appointments by date to find last visit
-    const sortedApps = [...clientApps].sort((a, b) => b.date.localeCompare(a.date))
-    const lastVisit = sortedApps[0]?.date || client.registeredAt || 'Sin visitas'
+    const sortedApps = [...clientApps].sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+    const lastVisit = sortedApps[0]?.date || (client.registeredAt ? String(client.registeredAt).slice(0, 10) : 'Sin visitas')
 
     return {
       ...client,
@@ -48,28 +75,80 @@ export default function AdminClientes() {
 
   // Filter clients
   const filteredClients = enrichedClients.filter(c => {
-    const term = searchTerm.toLowerCase()
-    return c.name.toLowerCase().includes(term) || c.phone.includes(term) || (c.notes && c.notes.toLowerCase().includes(term))
+    const term = searchTerm.trim().toLowerCase()
+    if (!term) return true
+    return (c.name && c.name.toLowerCase().includes(term)) ||
+      (c.phone && c.phone.includes(term)) ||
+      (c.notes && c.notes.toLowerCase().includes(term))
   })
 
-  const handleAddSubmit = (e) => {
-    e.preventDefault()
-    if (!name || !phone) return
-
-    addClient({
-      id: `client-${Date.now()}`,
-      name,
-      phone,
-      email: email || '',
-      notes: notes || 'Sin notas registradas.',
-      registeredAt: todayStr
-    })
-
+  const openAddClientModal = () => {
+    setEditingClient(null)
     setName('')
     setPhone('')
     setEmail('')
     setNotes('')
-    setShowAddModal(false)
+    setShowAddModal(true)
+  }
+
+  const openEditClientModal = (client) => {
+    setEditingClient(client)
+    setName(client.name || '')
+    setPhone(client.phone || '')
+    setEmail(client.email || '')
+    setNotes(client.notes || '')
+    setShowAddModal(true)
+  }
+
+  const handleDeleteClient = async (client) => {
+    if (!window.confirm(`¿Estás segura de eliminar a "${client.name}" del directorio CRM?`)) return
+    try {
+      await deleteClient(client.id)
+      if (remoteSearchClients) {
+        setRemoteSearchClients(prev => (prev || []).filter(c => c.id !== client.id))
+      }
+    } catch (err) {
+      alert(err?.message || 'Error al eliminar clienta.')
+    }
+  }
+
+  const handleAddSubmit = async (e) => {
+    e.preventDefault()
+    if (!name.trim() || !phone.trim()) {
+      alert('El nombre y teléfono de la clienta son obligatorios.')
+      return
+    }
+
+    try {
+      if (editingClient) {
+        const updated = await updateClient(editingClient.id, {
+          name: name.trim(),
+          phone: phone.trim(),
+          email: email.trim(),
+          notes: notes.trim()
+        })
+        if (remoteSearchClients && updated) {
+          setRemoteSearchClients(prev => (prev || []).map(c => c.id === editingClient.id ? { ...c, ...updated } : c))
+        }
+      } else {
+        await addClient({
+          name: name.trim(),
+          phone: phone.trim(),
+          email: email.trim() || '',
+          notes: notes.trim() || '',
+          registeredAt: todayStr
+        })
+      }
+
+      setEditingClient(null)
+      setName('')
+      setPhone('')
+      setEmail('')
+      setNotes('')
+      setShowAddModal(false)
+    } catch (err) {
+      alert(err?.message || 'Error al guardar ficha de la clienta.')
+    }
   }
 
   return (
@@ -89,7 +168,7 @@ export default function AdminClientes() {
             <span>Exportar Clientas</span>
           </button>
 
-          <button className={styles.addBtn} onClick={() => setShowAddModal(true)}>
+          <button className={styles.addBtn} onClick={openAddClientModal}>
             <UserPlus size={16} />
             <span>Registrar Nueva Clienta</span>
           </button>
@@ -209,6 +288,26 @@ export default function AdminClientes() {
                     <Clock size={15} />
                     <span>Historial</span>
                   </button>
+
+                  <button
+                    type="button"
+                    className={styles.historyBtn}
+                    onClick={() => openEditClientModal(client)}
+                    title="Editar datos de la clienta"
+                    style={{ borderColor: 'rgba(212, 175, 55, 0.35)', color: '#D4AF37' }}
+                  >
+                    <Edit2 size={14} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className={styles.historyBtn}
+                    onClick={() => handleDeleteClient(client)}
+                    title="Eliminar ficha del directorio"
+                    style={{ borderColor: 'rgba(239, 68, 68, 0.35)', color: '#EF4444' }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
                 </div>
               </motion.div>
             )
@@ -216,11 +315,11 @@ export default function AdminClientes() {
         )}
       </div>
 
-      {/* ADD CLIENT MODAL */}
+      {/* ADD / EDIT CLIENT MODAL */}
       {showAddModal && (
         <div className={styles.modalOverlay} onClick={() => setShowAddModal(false)}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
-            <h3>Registrar Nueva Clienta</h3>
+            <h3>{editingClient ? `Editar Clienta: ${editingClient.name}` : 'Registrar Nueva Clienta'}</h3>
             
             <form onSubmit={handleAddSubmit} className={styles.modalForm}>
               <div className={styles.formGroup}>

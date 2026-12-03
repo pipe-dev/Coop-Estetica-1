@@ -60,22 +60,86 @@ export class ConfigNegocioService {
       });
     }
 
-    // Omitir masterPinHash pero permitir ver los PINs activos al panel administrativo autorizado
-    const { masterPinHash, ...adminData } = config;
+    // CERO FUGA DE CLAVES: omitir todos los PINs y hashes incluso en respuesta admin
+    const {
+      masterPin,
+      masterPinHash,
+      adminPin,
+      servicesAdminPin,
+      productsAdminPin,
+      specialistPin,
+      telemetryPin,
+      ...adminData
+    } = config;
+    void masterPin;
+    void masterPinHash;
+    void adminPin;
+    void servicesAdminPin;
+    void productsAdminPin;
+    void specialistPin;
+    void telemetryPin;
     return adminData;
   }
 
   async updateConfig(data: any) {
     this.invalidateCache();
-    // Sanitización: prevenir inyección o manipulación directa de hash
-    const { id, masterPinHash, ...cleanData } = data;
-    if (cleanData.masterPin && typeof cleanData.masterPin === 'string') {
-      cleanData.masterPin = cleanData.masterPin.trim();
+    // Sanitización: prevenir inyección o manipulación directa de hash / campos desconocidos
+    const {
+      id,
+      masterPinHash,
+      createdAt,
+      updatedAt,
+      ...rawData
+    } = data || {};
+    void id;
+    void masterPinHash;
+    void createdAt;
+    void updatedAt;
+
+    const cleanData: Record<string, any> = {};
+    const allowedTextFields = [
+      'businessName',
+      'whatsappNumber',
+      'phone',
+      'ownerEmail',
+      'adminEmail',
+      'address',
+      'openingHours',
+      'instagramUrl',
+      'tiktokUrl',
+      'facebookUrl',
+      'promoBanner',
+    ];
+    for (const key of allowedTextFields) {
+      if (rawData[key] !== undefined && rawData[key] !== null) {
+        cleanData[key] = String(rawData[key]).trim();
+      }
+    }
+
+    const pinFields = ['masterPin', 'adminPin', 'servicesAdminPin', 'productsAdminPin', 'specialistPin'];
+    for (const pinKey of pinFields) {
+      if (rawData[pinKey] !== undefined && rawData[pinKey] !== null && String(rawData[pinKey]).trim() !== '') {
+        const cleanPin = String(rawData[pinKey]).trim();
+        if (!/^\d{6}$/.test(cleanPin)) {
+          throw new Error(`El campo ${pinKey} debe tener exactamente 6 dígitos numéricos.`);
+        }
+        cleanData[pinKey] = cleanPin;
+      }
+    }
+    if (cleanData.masterPin) {
       cleanData.masterPinHash = await bcrypt.hash(cleanData.masterPin, 10);
     }
     if (cleanData.servicesAdminPin && !cleanData.adminPin) {
       cleanData.adminPin = cleanData.servicesAdminPin;
     }
+    if (rawData.telemetryPin !== undefined && rawData.telemetryPin !== null && String(rawData.telemetryPin).trim() !== '') {
+      const cleanTelPin = String(rawData.telemetryPin).trim();
+      if (!/^\d{4,8}$/.test(cleanTelPin)) {
+        throw new Error('El PIN de telemetría debe tener entre 4 y 8 dígitos numéricos.');
+      }
+      cleanData.telemetryPin = cleanTelPin;
+    }
+
     return this.prisma.businessConfig.upsert({
       where: { id: 'singleton' },
       update: cleanData,

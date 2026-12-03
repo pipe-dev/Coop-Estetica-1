@@ -21,7 +21,7 @@ import {
   Scissors
 } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
-import { getLocalDateString } from '../../utils/currencyUtils'
+import { getLocalDateString, toBogotaDateString } from '../../utils/currencyUtils'
 import { exportAuditHistory, exportSpecialistHistory } from '../../utils/exportUtils'
 import styles from './AdminHistorial.module.css'
 
@@ -104,11 +104,12 @@ export default function AdminHistorial() {
     // 1. Transactions (Sales & Expenses)
     transactions.forEach(t => {
       const isIncome = t.type === 'Ingreso'
+      const normalizedDate = toBogotaDateString(t.date) || todayStr
       auditEvents.push({
         id: `evt-tx-${t.id}`,
-        rawDate: t.date || todayStr,
-        timestamp: t.date || todayStr,
-        displayTime: t.date || todayStr,
+        rawDate: normalizedDate,
+        timestamp: normalizedDate,
+        displayTime: normalizedDate,
         category: isIncome ? 'sale' : 'expense',
         typeLabel: isIncome ? 'Venta / Ingreso' : 'Egreso / Gasto',
         circleClass: isIncome ? styles.circleGreen : styles.circleRed,
@@ -125,13 +126,13 @@ export default function AdminHistorial() {
 
     // 2. Cash Sessions (Open & Close)
     cashSessions.forEach(s => {
-      const openDateStr = s.openedAt ? (s.openedAt.includes(' ') ? s.openedAt.split(' ')[0] : s.openedAt) : todayStr
+      const openDateStr = toBogotaDateString(s.openedAt) || todayStr
       const initBase = Number(s.initialBase) || 0
       auditEvents.push({
         id: `evt-sess-open-${s.id}`,
         rawDate: openDateStr,
         timestamp: openDateStr,
-        displayTime: s.openedAt || openDateStr,
+        displayTime: openDateStr,
         category: 'cash',
         typeLabel: 'Apertura de Caja',
         circleClass: styles.circleGold,
@@ -146,15 +147,15 @@ export default function AdminHistorial() {
       })
 
       if (s.status === 'Cerrada' && s.closedAt) {
-        const closeDateStr = s.closedAt.includes(' ') ? s.closedAt.split(' ')[0] : s.closedAt
+        const closeDateStr = toBogotaDateString(s.closedAt) || todayStr
         const diff = Number(s.difference) || 0
         const expCash = Number(s.expectedCash) || 0
-        const rCash = Number(s.realCash) || 0
+        const rCash = Number(s.actualCash ?? s.realCash) || 0
         auditEvents.push({
           id: `evt-sess-close-${s.id}`,
           rawDate: closeDateStr,
           timestamp: closeDateStr,
-          displayTime: s.closedAt,
+          displayTime: closeDateStr,
           category: 'cash',
           typeLabel: 'Cierre de Caja & Arqueo',
           circleClass: diff === 0 ? styles.circleGreen : diff < 0 ? styles.circleRed : styles.circleGold,
@@ -172,7 +173,7 @@ export default function AdminHistorial() {
 
     // 3. Reconciliations & Security Audits
     reconciliations.forEach(r => {
-      const recDateStr = r.resolvedAt ? (r.resolvedAt.includes(' ') ? r.resolvedAt.split(' ')[0] : r.resolvedAt) : todayStr
+      const recDateStr = toBogotaDateString(r.resolvedAt) || todayStr
       const recAmount = Number(r.amount) || 0
       const isCancellation = r.resolutionType === 'Anulación de Cita'
 

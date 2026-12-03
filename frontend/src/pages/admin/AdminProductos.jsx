@@ -16,7 +16,7 @@ const PRESET_IMAGES = [
 ]
 
 export default function AdminProductos() {
-  const { products, addProduct, updateProduct, deleteProduct, toggleProductAvailability, addTransaction } = useAdmin()
+  const { products, addProduct, updateProduct, deleteProduct, toggleProductAvailability, sellProduct } = useAdmin()
 
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
@@ -42,10 +42,18 @@ export default function AdminProductos() {
   const [image, setImage] = useState(PRESET_IMAGES[0].url)
 
   const handleOpenSaleModal = (prod = null) => {
+    const firstAvailable = products.find(p => p.active !== false && Number(p.stock) > 0)
     if (prod) {
+      if (prod.active === false || Number(prod.stock) <= 0) {
+        alert(`"${prod.name}" está agotado o desactivado en catálogo.`)
+        return
+      }
       setSaleProductId(prod.id)
-    } else if (products.length > 0) {
-      setSaleProductId(products[0].id)
+    } else if (firstAvailable) {
+      setSaleProductId(firstAvailable.id)
+    } else {
+      alert('No hay productos con stock disponible para vender.')
+      return
     }
     setSaleQty(1)
     setSalePaymentMethod('Efectivo')
@@ -53,33 +61,31 @@ export default function AdminProductos() {
     setShowSaleModal(true)
   }
 
-  const handleSaleSubmit = (e) => {
+  const handleSaleSubmit = async (e) => {
     e.preventDefault()
     const targetProduct = products.find(p => p.id === saleProductId)
     if (!targetProduct) return
 
-    const qty = parseInt(saleQty, 10) || 1
-    const totalAmount = targetProduct.price * qty
+    const qty = parseInt(saleQty, 10)
+    if (!Number.isInteger(qty) || qty <= 0) {
+      alert('La cantidad a vender debe ser al menos 1 unidad.')
+      return
+    }
+    if (qty > (Number(targetProduct.stock) || 0)) {
+      alert(`Stock insuficiente para "${targetProduct.name}". Disponible: ${targetProduct.stock || 0}.`)
+      return
+    }
 
-    // 1. Discount stock in product
-    const newStock = Math.max(0, (targetProduct.stock || 0) - qty)
-    updateProduct(targetProduct.id, {
-      stock: newStock,
-      status: newStock > 0 ? 'Disponible' : 'Agotado'
-    })
-
-    // 2. Log income transaction in caja
-    addTransaction({
-      id: `tx-prod-${Date.now()}`,
-      type: 'Ingreso',
-      amount: totalAmount,
-      description: `Venta de Producto: ${targetProduct.name} (x${qty})${saleClientName ? ` - Cliente: ${saleClientName}` : ''}`,
-      category: 'Venta de Productos',
-      paymentMethod: salePaymentMethod,
-      date: getLocalDateString()
-    })
-
-    setShowSaleModal(false)
+    try {
+      await sellProduct(targetProduct.id, {
+        qty,
+        paymentMethod: salePaymentMethod,
+        clientName: saleClientName
+      })
+      setShowSaleModal(false)
+    } catch (err) {
+      alert(err?.message || 'No se pudo registrar la venta del producto en PostgreSQL.')
+    }
   }
 
   const handleOpenAddModal = () => {
@@ -106,34 +112,42 @@ export default function AdminProductos() {
     setShowModal(true)
   }
 
-  const handleSubmitForm = (e) => {
+  const handleSubmitForm = async (e) => {
     e.preventDefault()
     const numericPrice = parseCOPInput(priceInput)
     if (!name || !numericPrice) return
 
+    const parsedStock = Math.max(0, parseInt(stock, 10) || 0)
     const productPayload = {
       name,
       category,
       brand,
       price: numericPrice,
-      stock: parseInt(stock, 10) || 0,
+      stock: parsedStock,
       description,
       image,
-      status: parseInt(stock, 10) > 0 ? 'Disponible' : 'Agotado'
+      status: parsedStock > 0 ? 'Disponible' : 'Agotado'
     }
 
-    if (editingProduct) {
-      updateProduct(editingProduct.id, productPayload)
-    } else {
-      addProduct(productPayload)
+    try {
+      if (editingProduct) {
+        await updateProduct(editingProduct.id, productPayload)
+      } else {
+        await addProduct(productPayload)
+      }
+      setShowModal(false)
+    } catch (err) {
+      alert(err?.message || 'Error al guardar producto en el servidor.')
     }
-
-    setShowModal(false)
   }
 
-  const handleDelete = (prod) => {
+  const handleDelete = async (prod) => {
     if (window.confirm(`¿Estás seguro de eliminar "${prod.name}" de la tienda?`)) {
-      deleteProduct(prod.id)
+      try {
+        await deleteProduct(prod.id)
+      } catch (err) {
+        alert(err?.message || 'No se pudo eliminar el producto.')
+      }
     }
   }
 
@@ -472,8 +486,8 @@ export default function AdminProductos() {
                   required
                 >
                   {products.map(p => (
-                    <option key={p.id} value={p.id} disabled={p.stock <= 0}>
-                      {p.name} — ${p.price.toLocaleString()} COP ({p.stock > 0 ? `Stock: ${p.stock}` : 'AGOTADO'})
+                    <option key={p.id} value={p.id} disabled={p.active === false || (Number(p.stock) || 0) <= 0}>
+                      {p.name} — ${Number(p.price || 0).toLocaleString()} COP ({p.active === false ? 'INACTIVO' : (Number(p.stock) || 0) > 0 ? `Stock: ${p.stock}` : 'AGOTADO'})
                     </option>
                   ))}
                 </select>

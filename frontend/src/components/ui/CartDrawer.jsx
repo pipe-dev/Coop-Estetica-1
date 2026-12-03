@@ -140,7 +140,11 @@ export default function CartDrawer() {
                               <Minus size={14} />
                             </button>
                             <span>{item.quantity}</span>
-                            <button onClick={() => updateQuantity(item.id, 1)} aria-label="Aumentar">
+                            <button
+                              onClick={() => updateQuantity(item.id, 1)}
+                              disabled={Number(item.stock) > 0 && item.quantity >= Number(item.stock)}
+                              aria-label="Aumentar"
+                            >
                               <Plus size={14} />
                             </button>
                           </div>

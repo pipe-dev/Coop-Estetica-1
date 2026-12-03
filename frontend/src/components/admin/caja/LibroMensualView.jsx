@@ -49,7 +49,7 @@ export default function LibroMensualView() {
 
     for (let d = 1; d <= daysInMonth; d++) {
       const dayStr = `${selectedYear}-${monthStr}-${String(d).padStart(2, '0')}`
-      const dayApps = appointments.filter(a => a.date === dayStr && a.status !== 'Cancelada')
+      const dayApps = appointments.filter(a => a.date === dayStr && a.status === 'Pagada' && !a.isBlocked)
       const dayTx = transactions.filter(t => {
         const txDate = typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date)
           ? t.date

@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, TrendingUp, TrendingDown, DollarSign, Wallet, PieChart as PieIcon, ShieldCheck, Calendar, CreditCard, Banknote, Smartphone } from 'lucide-react'
-import { formatCOP, getLocalDateString } from '../../utils/currencyUtils'
+import { formatCOP, getLocalDateString, toBogotaDateString } from '../../utils/currencyUtils'
 import styles from './ExecutiveAnalyticsModal.module.css'
 
 export default function ExecutiveAnalyticsModal({ cardType, onClose, transactions = [], appointments = [] }) {
@@ -41,13 +41,17 @@ export default function ExecutiveAnalyticsModal({ cardType, onClose, transaction
   const mondayStr = getLocalDateString(mondayObj)
   const currentYearMonth = todayStr.substring(0, 7)
 
-  // Filter transactions according to activePeriod
-  const periodFilteredTx = transactions.filter(t => {
-    if (activePeriod === 'hoy') return t.date === todayStr
-    if (activePeriod === 'semana') return t.date >= mondayStr && t.date <= todayStr
-    if (activePeriod === 'mes') return t.date && t.date.startsWith(currentYearMonth)
-    return true
-  })
+  // Filter transactions according to activePeriod (normalizing ISO timestamps to Bogota YYYY-MM-DD)
+  const periodFilteredTx = transactions
+    .filter(t => t.category !== 'Ajuste de Caja')
+    .filter(t => {
+      const txDate = toBogotaDateString(t.date)
+      if (!txDate) return activePeriod === 'all'
+      if (activePeriod === 'hoy') return txDate === todayStr
+      if (activePeriod === 'semana') return txDate >= mondayStr && txDate <= todayStr
+      if (activePeriod === 'mes') return txDate.startsWith(currentYearMonth)
+      return true
+    })
 
   // Live financial metrics for selected period
   const periodIngresos = periodFilteredTx

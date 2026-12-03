@@ -26,8 +26,8 @@ export class TelemetryController {
   ) {}
 
   private ensureNotSpecialist(req: any) {
-    if (req.user?.role !== 'OWNER') {
-      throw new ForbiddenException('Acceso denegado: La consola de telemetría es exclusiva para la Propietaria (CEO).');
+    if (req.user?.role !== 'OWNER' && req.user?.role !== 'TELEMETRY') {
+      throw new ForbiddenException('Acceso denegado: La consola de telemetría es exclusiva para la Propietaria (CEO) o Desarrollador autorizado.');
     }
   }
 
@@ -128,9 +128,9 @@ export class TelemetryController {
       throw new UnauthorizedException('PIN de acceso a telemetría incorrecto.');
     }
     const token = this.jwtService.sign({
-      sub: 'admin-developer',
-      name: 'Desarrollador / Telemetría',
-      role: 'OWNER',
+      sub: 'telemetry-viewer',
+      name: 'Auditor de Telemetría',
+      role: 'TELEMETRY',
     });
     return { 
       success: true, 

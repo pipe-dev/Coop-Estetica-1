@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { motion } from 'framer-motion'
 import { Users, DollarSign, Plus, CheckCircle2, Award, Shield, Settings2, Sparkles, TrendingUp, Download } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
-import { getLocalDateString } from '../../utils/currencyUtils'
+import { getLocalDateString, toBogotaDateString } from '../../utils/currencyUtils'
 import { exportPayrollReport } from '../../utils/exportUtils'
 import styles from './AdminEquipo.module.css'
 
@@ -10,7 +10,9 @@ export default function AdminEquipo() {
   const {
     teamMembers = [],
     appointments = [],
-    addTransaction,
+    transactions = [],
+    payrollRecords = [],
+    settlePayroll,
     addTeamMember,
     updateTeamMember
   } = useAdmin()
@@ -21,16 +23,47 @@ export default function AdminEquipo() {
   const [commissionRate, setCommissionRate] = useState(40)
   const [color, setColor] = useState('#D4AF37')
 
-  // Calculate accrued commissions per specialist based on paid/completed appointments
+  // Calculate PENDING commissions per specialist excluding settled periods & deducting recent advances
   const calculateCommissionForMember = (memberId, rate = 40) => {
-    const validApps = appointments.filter(a => a.specialistId === memberId && (a.status === 'Pagada' || a.status === 'Finalizada'))
+    const memberPayrolls = payrollRecords
+      .filter(r => r.specialistId === memberId)
+      .sort((a, b) => new Date(b.periodEnd || b.authorizedAt).getTime() - new Date(a.periodEnd || a.authorizedAt).getTime())
+
+    const latestPayroll = memberPayrolls[0]
+    const lastSettledDate = latestPayroll?.periodEnd ? toBogotaDateString(latestPayroll.periodEnd) : null
+    const lastSettledTs = latestPayroll?.authorizedAt ? new Date(latestPayroll.authorizedAt).getTime() : 0
+
+    const validApps = appointments.filter(a => {
+      if (a.specialistId !== memberId) return false
+      if (a.status !== 'Pagada' && a.status !== 'Finalizada') return false
+      if (lastSettledDate && a.date && a.date <= lastSettledDate) return false
+      return true
+    })
+
     const totalGenerated = validApps.reduce((acc, a) => acc + (Number(a.price) || 0), 0)
-    const commissionAmount = Math.round((totalGenerated * rate) / 100)
-    const salonRetention = totalGenerated - commissionAmount
+    const grossCommission = validApps.reduce((acc, a) => {
+      const comm = a.commissionAmount !== undefined && a.commissionAmount !== null
+        ? Number(a.commissionAmount)
+        : Math.round(((Number(a.price) || 0) * rate) / 100)
+      return acc + comm
+    }, 0)
+
+    const pendingAdvances = transactions
+      .filter(t => {
+        if (t.specialistId !== memberId || t.category !== 'Anticipo Especialista') return false
+        const txTs = t.date ? new Date(t.date).getTime() : 0
+        return txTs > lastSettledTs
+      })
+      .reduce((acc, t) => acc + (Number(t.amount) || 0), 0)
+
+    const commissionAmount = Math.max(0, grossCommission - pendingAdvances)
+    const salonRetention = Math.max(0, totalGenerated - grossCommission)
 
     return {
       finishedCount: validApps.length,
       totalGenerated,
+      grossCommission,
+      pendingAdvances,
       commissionAmount,
       salonRetention
     }
@@ -42,45 +75,50 @@ export default function AdminEquipo() {
   const totalPayrollAll = allStats.reduce((acc, s) => acc + s.commissionAmount, 0)
   const totalCompletedApps = allStats.reduce((acc, s) => acc + s.finishedCount, 0)
 
-  const handlePayWorker = (member, stats) => {
-    if (stats.commissionAmount <= 0) {
-      alert(`No hay saldo acumulado de nómina para liquidar a ${member.name}.`)
+  const handlePayWorker = async (member, stats) => {
+    if (stats.finishedCount === 0 || (stats.commissionAmount <= 0 && stats.pendingAdvances <= 0)) {
+      alert(`No hay servicios pendientes de liquidación para ${member.name}.`)
       return
     }
 
-    if (window.confirm(`¿Confirmar liquidación y pago de nómina por $${stats.commissionAmount.toLocaleString()} COP a favor de ${member.name}?`)) {
-      if (addTransaction) {
-        addTransaction({
-          id: `tx-pay-${Date.now()}`,
-          type: 'Egreso',
-          amount: stats.commissionAmount,
-          description: `Pago de Nómina & Comisiones a ${member.name}`,
-          category: 'Nómina',
-          paymentMethod: 'Efectivo',
-          date: getLocalDateString()
+    const advanceNote = stats.pendingAdvances > 0
+      ? `\n(Descontando $${stats.pendingAdvances.toLocaleString()} COP de anticipos previos)`
+      : ''
+
+    if (window.confirm(`¿Confirmar liquidación de nómina por $${stats.commissionAmount.toLocaleString()} COP netos a favor de ${member.name}?${advanceNote}`)) {
+      try {
+        await settlePayroll({
+          specialistId: member.id,
+          periodEnd: getLocalDateString(),
+          paymentMethod: 'Efectivo'
         })
+        alert(`¡Liquidación de Nómina por $${stats.commissionAmount.toLocaleString()} COP registrada y auditada exitosamente para ${member.name}!`)
+      } catch (err) {
+        alert(err?.message || 'No se pudo completar la liquidación de nómina en PostgreSQL.')
       }
-      alert(`¡Pago de Nómina por $${stats.commissionAmount.toLocaleString()} COP registrado exitosamente en Caja a favor de ${member.name}!`)
     }
   }
 
-  const handleAddMemberSubmit = (e) => {
+  const handleAddMemberSubmit = async (e) => {
     e.preventDefault()
     if (!name || !role) return
 
-    addTeamMember({
-      id: `team-${Date.now()}`,
-      name,
-      role,
-      commissionRate: parseFloat(commissionRate) || 40,
-      color: color || '#D4AF37',
-      active: true
-    })
+    try {
+      await addTeamMember({
+        name,
+        role,
+        commissionRate: parseFloat(commissionRate) ?? 40,
+        color: color || '#D4AF37',
+        active: true
+      })
 
-    setName('')
-    setRole('')
-    setCommissionRate(40)
-    setShowAddModal(false)
+      setName('')
+      setRole('')
+      setCommissionRate(40)
+      setShowAddModal(false)
+    } catch (err) {
+      alert(err?.message || 'Error al registrar especialista.')
+    }
   }
 
   return (

@@ -53,9 +53,30 @@ export class CashController {
   }
 
   @Get('transactions')
-  async getTransactions(@Request() req: any) {
+  async getTransactions(@Query('limit') limit: string, @Request() req: any) {
     this.ensureFinancialAccess(req);
-    return this.cashService.getTransactions();
+    return this.cashService.getTransactions(limit ? parseInt(limit, 10) : 300);
+  }
+
+  @Get('summary')
+  async getCashSummary(@Request() req: any) {
+    this.ensureFinancialAccess(req);
+    return this.cashService.getCashSummary();
+  }
+
+  @Get('payroll')
+  async getPayrollRecords(@Query('specialistId') specialistId: string, @Request() req: any) {
+    this.ensureFinancialAccess(req);
+    return this.cashService.getPayrollRecords(specialistId);
+  }
+
+  @Post('payroll')
+  async settlePayroll(@Body() body: any, @Request() req: any) {
+    this.ensureFinancialAccess(req);
+    return this.cashService.settlePayroll({
+      ...body,
+      authorizedBy: body.authorizedBy || req.user?.name || 'Catheryne Ríos (Propietaria)',
+    });
   }
 
   @Post('transactions')

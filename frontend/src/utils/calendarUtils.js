@@ -80,6 +80,12 @@ export function downloadIcsFile({ title, description, location, date, time, star
   let start = date || time ? parseDateTime(date, time) : parseDateTime(startDate)
   const end = new Date(start.getTime() + (durationMinutes || 60) * 60000)
 
+  const escapeIcsText = (txt = '') => String(txt)
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .replace(/\r?\n/g, '\\n')
+
   const icsContent = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -89,9 +95,9 @@ export function downloadIcsFile({ title, description, location, date, time, star
     `DTSTAMP:${formatIsoUtc(new Date())}`,
     `DTSTART:${formatIsoUtc(start)}`,
     `DTEND:${formatIsoUtc(end)}`,
-    `SUMMARY:${title || 'Cita de Estética - Catheryne Ríos'}`,
-    `DESCRIPTION:${description || 'Reserva confirmada.'}`,
-    `LOCATION:${location || 'Catheryne Ríos Estética'}`,
+    `SUMMARY:${escapeIcsText(title || 'Cita de Estética - Catheryne Ríos')}`,
+    `DESCRIPTION:${escapeIcsText(description || 'Reserva confirmada.')}`,
+    `LOCATION:${escapeIcsText(location || 'Catheryne Ríos Estética')}`,
     'STATUS:CONFIRMED',
     'END:VEVENT',
     'END:VCALENDAR'

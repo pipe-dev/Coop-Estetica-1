@@ -48,7 +48,7 @@ export default function FlujoCategoriasView() {
   // Fallback offline
   const fallbackFlow = useMemo(() => {
     const appsInRange = appointments.filter(
-      a => a.date >= startDate && a.date <= endDate && a.status !== 'Cancelada'
+      a => a.date >= startDate && a.date <= endDate && a.status === 'Pagada' && !a.isBlocked
     )
     const txInRange = transactions.filter(t => {
       const d = typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : getLocalDateString(t.date)

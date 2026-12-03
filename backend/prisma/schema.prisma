@@ -179,6 +179,7 @@ model Appointment {
 
   serviceId        String?
   service          Service?    @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  serviceIds       String[]    @default([])
   serviceName      String
 
   specialistId     String
@@ -219,6 +220,7 @@ model CashSession {
   responsibleId        String
   responsibleName      String
   initialBase          Float         @default(0)
+  expectedCash         Float?        // Efectivo esperado calculado al cierre para arqueo ciego
   actualCash           Float?        // Efectivo contado por la recepcionista en arqueo ciego
   difference           Float?        // Faltante (-) o Sobrante (+)
   status               String        @default("Abierta") // Abierta, Cerrada
@@ -238,6 +240,7 @@ model Transaction {
   id            String       @id @default(uuid())
   sessionId     String?
   session       CashSession? @relation(fields: [sessionId], references: [id])
+  appointmentId String?      @unique // Evita doble cobro de la misma cita en PostgreSQL
   type          String       // Ingreso, Egreso
   amount        Float        // Monto en COP
   description   String
@@ -266,10 +269,14 @@ model PayrollRecord {
   periodEnd           DateTime
   totalServicesCount  Int
   grossRevenue        Float      // Total bruto generado
+  advancesDeducted    Float?     @default(0) // Anticipos descontados en este corte
   netCommissionTotal  Float      // Total neto a pagar a la especialista
+  paymentMethod       String?    @default("Efectivo")
   status              String     @default("Pagado")
   authorizedBy        String     @default("Catheryne Ríos (Propietaria)")
   authorizedAt        DateTime   @default(now())
+
+  @@index([specialistId, authorizedAt])
 }
 
 // ----------------------------------------------------

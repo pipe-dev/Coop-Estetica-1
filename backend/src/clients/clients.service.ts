@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { sanitizeString, sanitizePhone, sanitizeEmail } from '../common/utils/sanitizer';
 
@@ -54,6 +54,12 @@ export class ClientsService {
   async createClient(data: { name: string; phone: string; email?: string; notes?: string }) {
     const cleanPhone = sanitizePhone(data.phone);
     const cleanName = sanitizeString(data.name, 100);
+    if (cleanName.length < 2) {
+      throw new BadRequestException('El nombre de la clienta debe tener al menos 2 caracteres.');
+    }
+    if (cleanPhone.length < 7) {
+      throw new BadRequestException('El teléfono / WhatsApp es obligatorio y debe tener al menos 7 dígitos.');
+    }
     const cleanEmail = data.email ? sanitizeEmail(data.email) : null;
     const cleanNotes = data.notes ? sanitizeString(data.notes, 500) : '';
 
@@ -75,11 +81,25 @@ export class ClientsService {
 
   async updateClient(id: string, data: { name?: string; phone?: string; email?: string; notes?: string; loyaltyPoints?: number }) {
     const updateData: any = {};
-    if (data.name !== undefined) updateData.name = sanitizeString(data.name, 100);
-    if (data.phone !== undefined) updateData.phone = sanitizePhone(data.phone);
-    if (data.email !== undefined) updateData.email = sanitizeEmail(data.email);
+    if (data.name !== undefined) {
+      const cleanName = sanitizeString(data.name, 100);
+      if (cleanName.length < 2) throw new BadRequestException('El nombre de la clienta debe tener al menos 2 caracteres.');
+      updateData.name = cleanName;
+    }
+    if (data.phone !== undefined) {
+      const cleanPhone = sanitizePhone(data.phone);
+      if (cleanPhone.length < 7) throw new BadRequestException('El teléfono debe tener al menos 7 dígitos válidos.');
+      updateData.phone = cleanPhone;
+    }
+    if (data.email !== undefined) {
+      updateData.email = data.email ? sanitizeEmail(data.email) : null;
+    }
     if (data.notes !== undefined) updateData.notes = sanitizeString(data.notes, 500);
-    if (data.loyaltyPoints !== undefined) updateData.loyaltyPoints = Number(data.loyaltyPoints) || 0;
+    if (data.loyaltyPoints !== undefined) {
+      const pts = Number(data.loyaltyPoints);
+      if (!Number.isFinite(pts) || pts < 0) throw new BadRequestException('Los puntos de fidelidad no pueden ser negativos.');
+      updateData.loyaltyPoints = Math.floor(pts);
+    }
 
     return this.prisma.client.update({
       where: { id },

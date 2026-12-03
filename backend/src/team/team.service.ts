@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { TtlCache } from '../common/utils/ttl-cache';
+import { sanitizePhone, sanitizeString } from '../common/utils/sanitizer';
 
 @Injectable()
 export class TeamService {
@@ -50,38 +51,61 @@ export class TeamService {
     color?: string;
     commissionRate?: number;
   }) {
-    this.invalidateCache();
-    return this.prisma.teamMember.create({
+    const cleanName = sanitizeString(data.name, 100);
+    if (!cleanName) throw new BadRequestException('El nombre de la especialista es obligatorio.');
+    const rate = data.commissionRate !== undefined && data.commissionRate !== null ? Number(data.commissionRate) : 45;
+    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+      throw new BadRequestException('El porcentaje de comisión debe estar entre 0 y 100.');
+    }
+    const created = await this.prisma.teamMember.create({
       data: {
-        name: data.name,
-        role: data.role,
-        phone: data.phone || '',
-        avatar: data.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(data.name)}&background=D4AF37&color=fff`,
-        bio: data.bio || '',
-        experience: data.experience || '3 años',
+        name: cleanName,
+        role: sanitizeString(data.role || 'Especialista', 80),
+        phone: sanitizePhone(data.phone || ''),
+        avatar: data.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(cleanName)}&background=D4AF37&color=fff`,
+        bio: sanitizeString(data.bio || '', 400),
+        experience: sanitizeString(data.experience || '3 años', 50),
         color: data.color || '#D4AF37',
-        commissionRate: Number(data.commissionRate) || 45,
+        commissionRate: rate,
         active: true,
       },
     });
+    this.invalidateCache();
+    return created;
   }
 
   async update(id: string, data: any) {
     const exists = await this.prisma.teamMember.findUnique({ where: { id } });
     if (!exists) throw new NotFoundException('Especialista no encontrada.');
 
-    this.invalidateCache();
-    return this.prisma.teamMember.update({
+    const updateData: any = {};
+    if (data.name !== undefined) updateData.name = sanitizeString(data.name, 100);
+    if (data.role !== undefined) updateData.role = sanitizeString(data.role, 80);
+    if (data.phone !== undefined) updateData.phone = sanitizePhone(data.phone);
+    if (data.avatar !== undefined) updateData.avatar = data.avatar;
+    if (data.bio !== undefined) updateData.bio = sanitizeString(data.bio, 400);
+    if (data.experience !== undefined) updateData.experience = sanitizeString(data.experience, 50);
+    if (data.color !== undefined) updateData.color = data.color;
+    if (data.active !== undefined) updateData.active = Boolean(data.active);
+    if (data.commissionRate !== undefined) {
+      const rate = Number(data.commissionRate);
+      if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+        throw new BadRequestException('El porcentaje de comisión debe estar entre 0 y 100.');
+      }
+      updateData.commissionRate = rate;
+    }
+
+    const updated = await this.prisma.teamMember.update({
       where: { id },
-      data: {
-        ...data,
-        commissionRate: data.commissionRate !== undefined ? Number(data.commissionRate) : undefined,
-      },
+      data: updateData,
     });
+    this.invalidateCache();
+    return updated;
   }
 
   async delete(id: string) {
+    const deleted = await this.prisma.teamMember.delete({ where: { id } });
     this.invalidateCache();
-    return this.prisma.teamMember.delete({ where: { id } });
+    return deleted;
   }
 }

@@ -2,14 +2,14 @@ import React, { useState } from 'react'
 import { motion } from 'framer-motion'
 import { DollarSign, Calendar as CalendarIcon, TrendingUp, Users, Plus, CheckCircle, Clock, Trash2 } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
-import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString } from '../../utils/currencyUtils'
+import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString, toBogotaDateString } from '../../utils/currencyUtils'
 import ExecutiveAnalyticsModal from '../../components/admin/ExecutiveAnalyticsModal'
 import ConfirmSaleModal from '../../components/admin/ConfirmSaleModal'
 import CancelAppointmentModal from '../../components/admin/CancelAppointmentModal'
 import styles from './AdminDashboard.module.css'
 
 export default function AdminDashboard() {
-  const { appointments, transactions, teamMembers, updateAppointmentStatus, deleteAppointment, addTransaction } = useAdmin()
+  const { appointments, transactions, cashSummary, deleteAppointment, payAppointment, addTransaction } = useAdmin()
   const [selectedAnalyticsCard, setSelectedAnalyticsCard] = useState(null)
   const [showQuickSaleModal, setShowQuickSaleModal] = useState(false)
   const [quickAmount, setQuickAmount] = useState('')
@@ -152,7 +152,7 @@ export default function AdminDashboard() {
                     </td>
                     <td>
                       <div className={styles.actionCellGroup}>
-                        {app.status !== 'Pagada' ? (
+                        {(app.status === 'Reservada' || app.status === 'En Atención') ? (
                           <button
                             className={styles.completeBtn}
                             onClick={() => setSelectedAppointmentForSale(app)}
@@ -160,18 +160,22 @@ export default function AdminDashboard() {
                             <CheckCircle size={14} />
                             <span>Cobrar Venta</span>
                           </button>
-                        ) : (
+                        ) : app.status === 'Pagada' ? (
                           <span className={styles.doneText}>✓ Pagada</span>
+                        ) : (
+                          <span className={styles.doneText}>{app.status}</span>
                         )}
 
-                        <button
-                          type="button"
-                          className={styles.deleteMiniBtn}
-                          onClick={() => setSelectedAppointmentForCancel(app)}
-                          title="Anular / Cancelar cita de forma auditada"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        {app.status !== 'Cancelada' && (
+                          <button
+                            type="button"
+                            className={styles.deleteMiniBtn}
+                            onClick={() => setSelectedAppointmentForCancel(app)}
+                            title="Anular / Cancelar cita de forma auditada"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -186,59 +190,49 @@ export default function AdminDashboard() {
 
   const todayAppointments = appointments.filter(a => a.date === todayStr)
 
-  const totalSalesToday = transactions
-    .filter(t => t.type === 'Ingreso' && t.date === todayStr)
-    .reduce((acc, t) => acc + t.amount, 0)
+  const totalSalesToday = cashSummary?.today?.income ?? transactions
+    .filter(t => t.type === 'Ingreso' && t.category !== 'Ajuste de Caja' && toBogotaDateString(t.date) === todayStr)
+    .reduce((acc, t) => acc + (Number(t.amount) || 0), 0)
 
-  const totalExpensesToday = transactions
-    .filter(t => t.type === 'Egreso' && t.date === todayStr)
-    .reduce((acc, t) => acc + t.amount, 0)
+  const totalExpensesToday = cashSummary?.today?.expenses ?? transactions
+    .filter(t => t.type === 'Egreso' && t.category !== 'Ajuste de Caja' && toBogotaDateString(t.date) === todayStr)
+    .reduce((acc, t) => acc + (Number(t.amount) || 0), 0)
 
-  const netProfitToday = totalSalesToday - totalExpensesToday
+  const netProfitToday = cashSummary?.today?.net ?? (totalSalesToday - totalExpensesToday)
 
-  const handleQuickSaleSubmit = (e) => {
+  const handleQuickSaleSubmit = async (e) => {
     e.preventDefault()
     const parsedAmount = parseCOPInput(quickAmount)
     if (!parsedAmount) return
 
-    addTransaction({
-      id: `tx-${Date.now()}`,
-      type: 'Ingreso',
-      amount: parsedAmount,
-      description: quickDesc || 'Venta Exprés de Productos/Servicios',
-      category: 'Venta Directa',
-      paymentMethod: 'Efectivo',
-      date: todayStr
-    })
+    try {
+      await addTransaction({
+        type: 'Ingreso',
+        amount: parsedAmount,
+        description: quickDesc || 'Venta Exprés de Productos/Servicios',
+        category: 'Venta Directa',
+        paymentMethod: 'Efectivo',
+        date: todayStr
+      })
 
-    setQuickAmount('')
-    setQuickDesc('')
-    setShowQuickSaleModal(false)
+      setQuickAmount('')
+      setQuickDesc('')
+      setShowQuickSaleModal(false)
+    } catch (err) {
+      alert(err?.message || 'Error al registrar venta exprés.')
+    }
   }
 
-  const handleConfirmSale = ({ appointmentId, totalPrice, paymentMethod, notes, commissionRate, commissionAmount, supplyCost, aestheticAmount }) => {
-    const appObj = appointments.find(a => a.id === appointmentId)
-    updateAppointmentStatus(appointmentId, 'Pagada', { 
-      commissionRate, 
+  const handleConfirmSale = async ({ appointmentId, totalPrice, paymentMethod, notes, commissionRate, commissionAmount, supplyCost, aestheticAmount }) => {
+    await payAppointment(appointmentId, {
+      paymentMethod,
+      totalPrice,
+      notes,
+      commissionRate,
       commissionAmount,
       supplyCost: supplyCost || 0,
       aestheticAmount: aestheticAmount !== undefined ? aestheticAmount : (totalPrice - commissionAmount),
-      paymentMethod
     })
-    addTransaction({
-      id: `tx-app-${Date.now()}`,
-      type: 'Ingreso',
-      amount: totalPrice,
-      description: `Cita Pagada: ${appObj?.serviceName || 'Servicio'} - ${appObj?.clientName || 'Cliente'}${notes ? ` (${notes})` : ''}`,
-      category: 'Servicios',
-      paymentMethod,
-      date: todayStr,
-      specialistId: appObj?.specialistId,
-      specialistName: appObj?.specialistName,
-      serviceCategoryId: appObj?.service?.categoryId,
-      serviceCategoryName: appObj?.service?.category?.name,
-    })
-    setSelectedAppointmentForSale(null)
   }
 
   return (

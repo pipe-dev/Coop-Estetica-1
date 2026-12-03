@@ -93,33 +93,34 @@ export default function AdminServicios() {
     setShowServiceModal(true)
   }
 
-  const handleServiceSubmit = (e) => {
+  const handleServiceSubmit = async (e) => {
     e.preventDefault()
     const numericPrice = parseCOPInput(servicePrice)
     const numericSupplyCost = parseCOPInput(serviceSupplyCost) || 0
     if (!serviceName || !numericPrice || !serviceCategoryId) return
 
-    const durationText = typeof serviceDuration === 'string' && serviceDuration.includes('min')
-      ? serviceDuration
-      : `${serviceDuration} min`
+    const numericDuration = parseInt(String(serviceDuration).replace(/\D/g, ''), 10) || 60
 
     const payload = {
       name: serviceName,
       price: numericPrice,
       supplyCost: numericSupplyCost,
-      duration: durationText,
+      duration: numericDuration,
       description: serviceDescription,
       includes: serviceIncludes,
       image: serviceImage
     }
 
-    if (editingService) {
-      updateService(editingService.id, payload)
-    } else {
-      addService(serviceCategoryId, payload)
+    try {
+      if (editingService) {
+        await updateService(editingService.id, payload)
+      } else {
+        await addService(serviceCategoryId, payload)
+      }
+      setShowServiceModal(false)
+    } catch (err) {
+      alert(err?.message || 'Error al guardar servicio en PostgreSQL.')
     }
-
-    setShowServiceModal(false)
   }
 
   // ----------------------------------------------------

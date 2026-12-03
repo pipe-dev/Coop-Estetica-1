@@ -87,7 +87,7 @@ export default function AdminLayout() {
         navigate('/admin/agenda', { replace: true })
       }
     } else if (currentUserRole === 'ADMIN_PRODUCTOS') {
-      const allowedProductos = ['/admin', '/admin/productos', '/admin/notificaciones']
+      const allowedProductos = ['/admin/productos', '/admin/notificaciones']
       if (!allowedProductos.includes(location.pathname)) {
         navigate('/admin/productos', { replace: true })
       }
@@ -104,10 +104,19 @@ export default function AdminLayout() {
       sessionStorage.removeItem('spa_admin_role')
       sessionStorage.removeItem('spa_admin_token')
       sessionStorage.removeItem('spa_specialist_id')
+      sessionStorage.removeItem('spa_telemetry_unlocked')
+      localStorage.removeItem('spa_admin_authed')
       localStorage.removeItem('spa_admin_token')
       localStorage.removeItem('spa_admin_current_role')
       localStorage.removeItem('spa_admin_current_specialist_id')
-    } catch (e) {}
+      localStorage.removeItem('spa_admin_business_config')
+      localStorage.removeItem('spa_admin_transactions')
+      localStorage.removeItem('spa_admin_appointments')
+      localStorage.removeItem('spa_admin_cash_sessions')
+      localStorage.removeItem('spa_admin_reconciliations')
+      localStorage.removeItem('spa_admin_clients')
+      localStorage.removeItem('spa_disaster_recovery_snapshot')
+    } catch {}
     window.location.reload()
   }
 
@@ -120,7 +129,7 @@ export default function AdminLayout() {
       return ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/notificaciones'].includes(item.path)
     }
     if (currentUserRole === 'ADMIN_PRODUCTOS') {
-      return ['/admin', '/admin/productos', '/admin/notificaciones'].includes(item.path)
+      return ['/admin/productos', '/admin/notificaciones'].includes(item.path)
     }
     if (currentUserRole === 'ADMIN') {
       return item.path !== '/admin/configuracion' && item.path !== '/admin/telemetria'

@@ -112,22 +112,9 @@ export const getAdminHeaders = () => {
 
 export const authFetch = async (url, options = {}) => {
   const token = typeof window !== 'undefined' ? (sessionStorage.getItem('spa_admin_token') || localStorage.getItem('spa_admin_token')) : null
-  
-  // Si no hay token de autenticación, evitar llamadas protegidas y no expulsar sesión
-  if (!token) {
-    return new Response(JSON.stringify({ unauthenticated: true }), {
-      status: 401,
-      headers: { 'Content-Type': 'application/json' }
-    })
-  }
-
-  // En modo contingencia local (token local-...), responder localmente sin llamar a servidor remoto
-  if (token.startsWith('local-')) {
-    console.warn('[authFetch] Modo contingencia local activo para:', url)
-    return new Response(JSON.stringify({ offline: true }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' }
-    })
+  if (!token || token.startsWith('local-')) {
+    purgeAdminAuth('Sesión no autenticada o inválida.')
+    throw new Error('401 Unauthorized: Sesión expirada o no iniciada')
   }
 
   const adminHeaders = getAdminHeaders()
@@ -146,6 +133,15 @@ export const authFetch = async (url, options = {}) => {
     throw new Error(errData.message || '403 Forbidden: Sin permisos para esta acción')
   }
   return res
+}
+
+const parseApiJsonOrThrow = async (res, fallbackMsg = 'Error en la operación') => {
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    const msg = Array.isArray(err.message) ? err.message.join(', ') : err.message
+    throw new Error(msg || `${fallbackMsg} (HTTP ${res.status})`)
+  }
+  return await res.json()
 }
 
 export const api = {
@@ -201,19 +197,28 @@ export const api = {
     }
   },
 
-  async updateConfig(data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/config`, {
-        method: 'PUT',
-        body: JSON.stringify(data),
-      })
-      if (!res.ok) throw new Error('Error al actualizar configuración en DB')
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al sincronizar con PostgreSQL en backend:', e)
-      return null
+  async bindSpecialistSession(teamMemberId, baseToken) {
+    const res = await fetch(`${API_BASE_URL}/auth/specialist-session`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${baseToken}`,
+      },
+      body: JSON.stringify({ teamMemberId }),
+    })
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}))
+      throw new Error(errData.message || 'No se pudo vincular el perfil de especialista.')
     }
+    return await res.json()
+  },
+
+  async updateConfig(data) {
+    const res = await authFetch(`${API_BASE_URL}/config`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al actualizar configuración')
   },
 
   // ----------------------------------------------------
@@ -223,45 +228,38 @@ export const api = {
     return fetchPublicJson('/categories', 'categorías')
   },
 
-  async createCategory(data) {
+  async getAdminCategories() {
     try {
-      const res = await authFetch(`${API_BASE_URL}/admin/categories`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
+      const res = await authFetch(`${API_BASE_URL}/admin/categories`)
+      if (!res.ok) return null
       return await res.json()
     } catch (e) {
       if (e.message?.includes('401')) throw e
-      console.warn('Fallo al crear categoría en DB:', e)
       return null
     }
+  },
+
+  async createCategory(data) {
+    const res = await authFetch(`${API_BASE_URL}/admin/categories`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al crear categoría')
   },
 
   async updateCategory(id, data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/categories/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al actualizar categoría en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/categories/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al actualizar categoría')
   },
 
   async deleteCategory(id) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/categories/${id}`, {
-        method: 'DELETE',
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al eliminar categoría en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/categories/${id}`, {
+      method: 'DELETE',
+    })
+    return parseApiJsonOrThrow(res, 'Error al eliminar categoría')
   },
 
   async getServices() {
@@ -269,44 +267,26 @@ export const api = {
   },
 
   async createService(data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/services`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al crear servicio en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/services`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al crear servicio')
   },
 
   async updateService(id, data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/services/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al actualizar servicio en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/services/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al actualizar servicio')
   },
 
   async deleteService(id) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/services/${id}`, {
-        method: 'DELETE',
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al eliminar servicio en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/services/${id}`, {
+      method: 'DELETE',
+    })
+    return parseApiJsonOrThrow(res, 'Error al eliminar servicio')
   },
 
   // ----------------------------------------------------
@@ -316,45 +296,53 @@ export const api = {
     return fetchPublicJson('/products', 'productos')
   },
 
-  async createProduct(data) {
+  async getAdminProducts() {
     try {
-      const res = await authFetch(`${API_BASE_URL}/admin/products`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
+      const res = await authFetch(`${API_BASE_URL}/admin/products`)
+      if (!res.ok) return null
       return await res.json()
     } catch (e) {
       if (e.message?.includes('401')) throw e
-      console.warn('Fallo al crear producto en DB:', e)
       return null
     }
+  },
+
+  async createProduct(data) {
+    const res = await authFetch(`${API_BASE_URL}/admin/products`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al crear producto')
   },
 
   async updateProduct(id, data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/products/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al actualizar producto en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/products/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al actualizar producto')
+  },
+
+  async toggleProductAvailability(id) {
+    const res = await authFetch(`${API_BASE_URL}/admin/products/${id}/toggle`, {
+      method: 'PATCH',
+    })
+    return parseApiJsonOrThrow(res, 'Error al cambiar disponibilidad')
+  },
+
+  async sellProduct(id, data) {
+    const res = await authFetch(`${API_BASE_URL}/admin/products/${id}/sell`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al registrar venta de producto')
   },
 
   async deleteProduct(id) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/products/${id}`, {
-        method: 'DELETE',
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al eliminar producto en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/products/${id}`, {
+      method: 'DELETE',
+    })
+    return parseApiJsonOrThrow(res, 'Error al eliminar producto')
   },
 
   // ----------------------------------------------------
@@ -364,45 +352,38 @@ export const api = {
     return fetchPublicJson('/team', 'equipo')
   },
 
-  async createTeamMember(data) {
+  async getAdminTeam() {
     try {
-      const res = await authFetch(`${API_BASE_URL}/admin/team`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
+      const res = await authFetch(`${API_BASE_URL}/admin/team`)
+      if (!res.ok) return null
       return await res.json()
     } catch (e) {
       if (e.message?.includes('401')) throw e
-      console.warn('Fallo al crear especialista en DB:', e)
       return null
     }
+  },
+
+  async createTeamMember(data) {
+    const res = await authFetch(`${API_BASE_URL}/admin/team`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al crear especialista')
   },
 
   async updateTeamMember(id, data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/team/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al actualizar especialista en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/team/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al actualizar especialista')
   },
 
   async deleteTeamMember(id) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/team/${id}`, {
-        method: 'DELETE',
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al eliminar especialista en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/team/${id}`, {
+      method: 'DELETE',
+    })
+    return parseApiJsonOrThrow(res, 'Error al eliminar especialista')
   },
 
   // ----------------------------------------------------
@@ -413,44 +394,26 @@ export const api = {
   },
 
   async createMembership(data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/memberships`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al crear membresía en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/memberships`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al crear membresía')
   },
 
   async updateMembership(id, data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/memberships/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al actualizar membresía en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/memberships/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al actualizar membresía')
   },
 
   async deleteMembership(id) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/memberships/${id}`, {
-        method: 'DELETE',
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al eliminar membresía en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/memberships/${id}`, {
+      method: 'DELETE',
+    })
+    return parseApiJsonOrThrow(res, 'Error al eliminar membresía')
   },
 
   // ----------------------------------------------------
@@ -461,38 +424,30 @@ export const api = {
   },
 
   async createClosedDate(data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/closed-dates`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al guardar fecha de cierre en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/closed-dates`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al guardar fecha de cierre')
   },
 
   async deleteClosedDate(id) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/closed-dates/${id}`, {
-        method: 'DELETE',
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al eliminar fecha de cierre en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/closed-dates/${id}`, {
+      method: 'DELETE',
+    })
+    return parseApiJsonOrThrow(res, 'Error al eliminar fecha de cierre')
   },
 
   // ----------------------------------------------------
   // 7. CLIENTES (CRM)
   // ----------------------------------------------------
-  async getClients() {
+  async getClients(search = '', limit = 300) {
     try {
-      const res = await authFetch(`${API_BASE_URL}/clients`)
+      const params = new URLSearchParams()
+      if (search) params.append('search', search)
+      if (limit) params.append('limit', String(limit))
+      const qs = params.toString()
+      const res = await authFetch(`${API_BASE_URL}/clients${qs ? `?${qs}` : ''}`)
       if (!res.ok) throw new Error('Error al obtener clientes')
       return await res.json()
     } catch (e) {
@@ -503,44 +458,26 @@ export const api = {
   },
 
   async createClient(data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/clients`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al guardar cliente en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/clients`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al guardar clienta')
   },
 
   async updateClient(id, data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/clients/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al actualizar cliente en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/clients/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al actualizar clienta')
   },
 
   async deleteClient(id) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/clients/${id}`, {
-        method: 'DELETE',
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al eliminar cliente en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/clients/${id}`, {
+      method: 'DELETE',
+    })
+    return parseApiJsonOrThrow(res, 'Error al eliminar clienta')
   },
 
   // ----------------------------------------------------
@@ -571,76 +508,59 @@ export const api = {
     }
   },
 
+  async adminBookAppointment(data) {
+    const res = await authFetch(`${API_BASE_URL}/appointments/admin-book`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al agendar cita administrativa')
+  },
+
+  async payAppointment(id, data) {
+    const res = await authFetch(`${API_BASE_URL}/appointments/${id}/pay`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al registrar cobro de la cita')
+  },
+
   async updateAppointmentStatus(id, status, extraData = {}) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/appointments/${id}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status, ...extraData }),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al actualizar estado de cita en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/appointments/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, ...extraData }),
+    })
+    return parseApiJsonOrThrow(res, 'Error al actualizar estado de la cita')
   },
 
   async cancelAppointment(id, data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/appointments/${id}/cancel`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al cancelar cita en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/appointments/${id}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al cancelar cita')
   },
 
   async blockAppointmentSlot(data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/appointments/block`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
-      if (!res.ok) return null
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al bloquear horario en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/appointments/block`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al bloquear horario')
   },
 
   async updateAppointment(id, data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/appointments/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(data),
-      })
-      if (!res.ok) return null
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al actualizar cita en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/appointments/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al actualizar cita')
   },
 
   async deleteAppointment(id) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/appointments/${id}`, {
-        method: 'DELETE',
-      })
-      if (!res.ok) return null
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al eliminar cita/bloqueo en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/appointments/${id}`, {
+      method: 'DELETE',
+    })
+    return parseApiJsonOrThrow(res, 'Error al eliminar cita o bloqueo')
   },
 
   async bookAppointment(data) {
@@ -657,7 +577,8 @@ export const api = {
 
     if (!res.ok) {
       const errorData = await res.json().catch(() => ({}))
-      throw new Error(errorData.message || 'El horario que elegiste ya fue tomado por otra persona. Por favor selecciona otra hora.')
+      const msg = Array.isArray(errorData.message) ? errorData.message.join(', ') : errorData.message
+      throw new Error(msg || 'El horario que elegiste ya fue tomado por otra persona. Por favor selecciona otra hora.')
     }
 
     return await res.json()
@@ -689,50 +610,32 @@ export const api = {
   },
 
   async openCashSession(data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/cash/open`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al abrir caja en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/cash/open`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al abrir caja')
   },
 
   async closeCashSession(data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/cash/close`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al cerrar caja en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/cash/close`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al cerrar caja')
   },
 
   async reconcileCashSession(id, data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/cash/reconcile/${id}`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al reconciliar caja en DB:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/cash/reconcile/${id}`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al reconciliar caja')
   },
 
-  async getCashTransactions() {
+  async getCashTransactions(limit = 300) {
     try {
-      const res = await authFetch(`${API_BASE_URL}/cash/transactions`)
+      const res = await authFetch(`${API_BASE_URL}/cash/transactions?limit=${limit}`)
       if (!res.ok) return null
       return await res.json()
     } catch (e) {
@@ -741,18 +644,43 @@ export const api = {
     }
   },
 
-  async createCashTransaction(data) {
+  async getCashSummary() {
     try {
-      const res = await authFetch(`${API_BASE_URL}/cash/transactions`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
+      const res = await authFetch(`${API_BASE_URL}/cash/summary`)
+      if (!res.ok) return null
       return await res.json()
     } catch (e) {
       if (e.message?.includes('401')) throw e
-      console.warn('Fallo al registrar transacción en DB:', e)
       return null
     }
+  },
+
+  async getPayrollRecords(specialistId) {
+    try {
+      const query = specialistId ? `?specialistId=${encodeURIComponent(specialistId)}` : ''
+      const res = await authFetch(`${API_BASE_URL}/cash/payroll${query}`)
+      if (!res.ok) return null
+      return await res.json()
+    } catch (e) {
+      if (e.message?.includes('401')) throw e
+      return null
+    }
+  },
+
+  async settlePayroll(data) {
+    const res = await authFetch(`${API_BASE_URL}/cash/payroll`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al liquidar nómina')
+  },
+
+  async createCashTransaction(data) {
+    const res = await authFetch(`${API_BASE_URL}/cash/transactions`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al registrar movimiento en caja')
   },
 
   // ----------------------------------------------------
@@ -795,31 +723,19 @@ export const api = {
   },
 
   async createCashExpense(data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/cash/expenses`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al registrar gasto:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/cash/expenses`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al registrar gasto')
   },
 
   async createCashAdvance(data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/cash/advances`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Fallo al registrar anticipo:', e)
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/cash/advances`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al registrar anticipo')
   },
 
   // ----------------------------------------------------
@@ -897,7 +813,7 @@ export const api = {
 
   async verifyTelemetryPin(pin) {
     const trimmedPin = String(pin || '').trim()
-    const isMasterOrTelemetry = trimmedPin === '5214' || trimmedPin === '202626' || trimmedPin === '123456'
+    if (!trimmedPin) return false
 
     try {
       const res = await fetch(`${API_BASE_URL}/system-logs/verify-pin`, {
@@ -910,20 +826,13 @@ export const api = {
         if (data?.accessToken) {
           try {
             sessionStorage.setItem('spa_admin_token', data.accessToken)
-          } catch (e) {}
+          } catch {}
         }
         return !!(data?.valid || data?.success)
       }
-      return isMasterOrTelemetry
+      return false
     } catch (e) {
-      console.warn('Backend no disponible para validar PIN de telemetría, evaluando localmente:', e)
-      if (isMasterOrTelemetry) {
-        try {
-          const fallbackToken = 'local-telemetry-token-' + Date.now()
-          sessionStorage.setItem('spa_admin_token', fallbackToken)
-        } catch (err) {}
-        return true
-      }
+      console.warn('Error al validar PIN de telemetría con el servidor:', e)
       return false
     }
   },
@@ -961,60 +870,36 @@ export const api = {
   },
 
   async createAnnouncement(data) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/announcements`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
-      if (!res.ok) return null
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/announcements`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+    return parseApiJsonOrThrow(res, 'Error al crear anuncio')
   },
 
   async toggleAnnouncement(id) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/announcements/${id}/toggle`, {
-        method: 'PUT',
-      })
-      if (!res.ok) return null
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/announcements/${id}/toggle`, {
+      method: 'PUT',
+    })
+    return parseApiJsonOrThrow(res, 'Error al cambiar estado de anuncio')
   },
 
   async deleteAnnouncement(id) {
-    try {
-      const res = await authFetch(`${API_BASE_URL}/admin/announcements/${id}`, {
-        method: 'DELETE',
-      })
-      if (!res.ok) return null
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      return null
-    }
+    const res = await authFetch(`${API_BASE_URL}/admin/announcements/${id}`, {
+      method: 'DELETE',
+    })
+    return parseApiJsonOrThrow(res, 'Error al eliminar anuncio')
   },
 
   async purgeSystemLogs({ days = 30, all = false } = {}) {
-    try {
-      const params = new URLSearchParams()
-      if (all) params.append('all', 'true')
-      else params.append('days', String(days))
+    const params = new URLSearchParams()
+    if (all) params.append('all', 'true')
+    else params.append('days', String(days))
 
-      const res = await authFetch(`${API_BASE_URL}/system-logs/purge?${params.toString()}`, {
-        method: 'DELETE',
-      })
-      return await res.json()
-    } catch (e) {
-      if (e.message?.includes('401')) throw e
-      console.warn('Error al purgar logs:', e)
-      return { success: false }
-    }
+    const res = await authFetch(`${API_BASE_URL}/system-logs/purge?${params.toString()}`, {
+      method: 'DELETE',
+    })
+    return parseApiJsonOrThrow(res, 'Error al purgar logs')
   }
 }
 

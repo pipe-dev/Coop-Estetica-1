@@ -248,16 +248,13 @@ export class TelemetryService {
   }
 
   /**
-   * Valida el PIN de acceso a la consola de telemetría (PIN por defecto: 5214)
+   * Valida el PIN de acceso a la consola de telemetría (sin bypass hardcoded).
+   * Nota: nunca devuelve acceso OWNER; emite rol limitado TELEMETRY.
    */
   async verifyTelemetryPin(pin: string): Promise<boolean> {
     const inputPin = String(pin || '').trim();
     if (!inputPin) return false;
 
-    // PIN oficial dedicado: 5214 y PIN Maestro de la CEO/Dueña: 202626
-    if (inputPin === '5214' || inputPin === '202626') return true;
-
-    // Opcionalmente comparar con BusinessConfig en la base de datos
     try {
       const config = await this.prisma.businessConfig.findUnique({
         where: { id: 'singleton' },
@@ -265,14 +262,18 @@ export class TelemetryService {
       if (config?.telemetryPin && inputPin === config.telemetryPin) {
         return true;
       }
-      if (config?.masterPin && inputPin === config.masterPin) {
+      if (config?.masterPinHash) {
+        const bcrypt = await import('bcryptjs');
+        if (await bcrypt.compare(inputPin, config.masterPinHash)) {
+          return true;
+        }
+      } else if (config?.masterPin && inputPin === config.masterPin) {
         return true;
       }
+      return false;
     } catch {
-      // Fallback a 5214 y 202626
+      return false;
     }
-
-    return inputPin === '5214' || inputPin === '202626';
   }
 
   /**

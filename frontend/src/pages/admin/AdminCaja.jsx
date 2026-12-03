@@ -24,7 +24,7 @@ import {
   Layers
 } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
-import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString } from '../../utils/currencyUtils'
+import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString, toBogotaDateString } from '../../utils/currencyUtils'
 import { exportCajaTransactions } from '../../utils/exportUtils'
 import ExecutiveAnalyticsModal from '../../components/admin/ExecutiveAnalyticsModal'
 import PlanillaDiariaView from '../../components/admin/caja/PlanillaDiariaView'
@@ -36,7 +36,9 @@ export default function AdminCaja() {
   const [selectedAnalyticsCard, setSelectedAnalyticsCard] = useState(null)
   const [activeFinancialTab, setActiveFinancialTab] = useState('turno') // 'turno' | 'planilla' | 'mensual' | 'categorias'
   const {
+    currentUserRole,
     transactions,
+    cashSummary,
     teamMembers,
     cashSessions,
     activeCashSession,
@@ -86,83 +88,99 @@ export default function AdminCaja() {
   const monthStartStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
 
   // Period filter helper normalizando fechas ISO vs YYYY-MM-DD
-  const normalizeTxDate = (t) => (
-    typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date)
-      ? t.date
-      : getLocalDateString(t.date)
-  )
+  const normalizeTxDate = (t) => toBogotaDateString(t?.date) || todayStr
+  const validLedgerTx = transactions.filter(t => t.category !== 'Ajuste de Caja')
   const filterByPeriod = (list, startStr) => list.filter(t => normalizeTxDate(t) >= startStr)
 
-  // TODAY
-  const todayTx = transactions.filter(t => normalizeTxDate(t) === todayStr)
-  const todayInflows = todayTx.filter(t => t.type === 'Ingreso').reduce((a, t) => a + t.amount, 0)
-  const todayOutflows = todayTx.filter(t => t.type === 'Egreso').reduce((a, t) => a + t.amount, 0)
-  const todayNet = todayInflows - todayOutflows
+  // TODAY (prefer server-side cashSummary so take:300 never truncates)
+  const todayTx = validLedgerTx.filter(t => normalizeTxDate(t) === todayStr)
+  const todayInflows = cashSummary?.today?.income ?? todayTx.filter(t => t.type === 'Ingreso').reduce((a, t) => a + (Number(t.amount) || 0), 0)
+  const todayOutflows = cashSummary?.today?.expenses ?? todayTx.filter(t => t.type === 'Egreso').reduce((a, t) => a + (Number(t.amount) || 0), 0)
+  const todayNet = cashSummary?.today?.net ?? (todayInflows - todayOutflows)
 
   // THIS WEEK
-  const weekTx = filterByPeriod(transactions, weekStartStr)
-  const weekInflows = weekTx.filter(t => t.type === 'Ingreso').reduce((a, t) => a + t.amount, 0)
-  const weekOutflows = weekTx.filter(t => t.type === 'Egreso').reduce((a, t) => a + t.amount, 0)
-  const weekNet = weekInflows - weekOutflows
+  const weekTx = filterByPeriod(validLedgerTx, weekStartStr)
+  const weekInflows = cashSummary?.week?.income ?? weekTx.filter(t => t.type === 'Ingreso').reduce((a, t) => a + (Number(t.amount) || 0), 0)
+  const weekOutflows = cashSummary?.week?.expenses ?? weekTx.filter(t => t.type === 'Egreso').reduce((a, t) => a + (Number(t.amount) || 0), 0)
+  const weekNet = cashSummary?.week?.net ?? (weekInflows - weekOutflows)
 
   // THIS MONTH
-  const monthTx = filterByPeriod(transactions, monthStartStr)
-  const monthInflows = monthTx.filter(t => t.type === 'Ingreso').reduce((a, t) => a + t.amount, 0)
-  const monthOutflows = monthTx.filter(t => t.type === 'Egreso').reduce((a, t) => a + t.amount, 0)
-  const monthNet = monthInflows - monthOutflows
+  const monthTx = filterByPeriod(validLedgerTx, monthStartStr)
+  const monthInflows = cashSummary?.month?.income ?? monthTx.filter(t => t.type === 'Ingreso').reduce((a, t) => a + (Number(t.amount) || 0), 0)
+  const monthOutflows = cashSummary?.month?.expenses ?? monthTx.filter(t => t.type === 'Egreso').reduce((a, t) => a + (Number(t.amount) || 0), 0)
+  const monthNet = cashSummary?.month?.net ?? (monthInflows - monthOutflows)
 
-  // ALL TIME totals (kept for balance card)
-  const totalInflows = transactions.filter(t => t.type === 'Ingreso').reduce((acc, t) => acc + t.amount, 0)
-  const totalOutflows = transactions.filter(t => t.type === 'Egreso').reduce((acc, t) => acc + t.amount, 0)
-  const netBalance = totalInflows - totalOutflows
+  // ALL TIME totals
+  const totalInflows = cashSummary?.allTime?.income ?? validLedgerTx.filter(t => t.type === 'Ingreso').reduce((acc, t) => acc + (Number(t.amount) || 0), 0)
+  const totalOutflows = cashSummary?.allTime?.expenses ?? validLedgerTx.filter(t => t.type === 'Egreso').reduce((acc, t) => acc + (Number(t.amount) || 0), 0)
+  const netBalance = cashSummary?.allTime?.net ?? (totalInflows - totalOutflows)
 
-  // Payment method breakdowns
-  const cashTotal = transactions.filter(t => t.paymentMethod === 'Efectivo' && t.type === 'Ingreso').reduce((a, b) => a + b.amount, 0)
-  const nequiTotal = transactions.filter(t => (t.paymentMethod === 'Nequi' || t.paymentMethod === 'Daviplata') && t.type === 'Ingreso').reduce((a, b) => a + b.amount, 0)
-  const cardTotal = transactions.filter(t => (t.paymentMethod === 'Tarjeta / Datáfono' || t.paymentMethod === 'Tarjeta') && t.type === 'Ingreso').reduce((a, b) => a + b.amount, 0)
+  // Payment method breakdowns (case-insensitive to catch Transferencia Nequi/Bancolombia & Tarjeta Débito/Crédito)
+  const isCashPayment = (m) => !m || String(m).toLowerCase().includes('efectivo')
+  const isCardPayment = (m) => {
+    const lower = String(m || '').toLowerCase()
+    return lower.includes('tarjeta') || lower.includes('datáfono') || lower.includes('datafono')
+  }
 
-  // Cash calculation for active session
-  const activeCashInflows = transactions
-    .filter(t => t.type === 'Ingreso' && (t.paymentMethod === 'Efectivo' || !t.paymentMethod))
-    .reduce((acc, t) => acc + t.amount, 0)
+  const cashTotal = cashSummary?.today?.methodTotals?.efectivo ?? validLedgerTx.filter(t => t.type === 'Ingreso' && isCashPayment(t.paymentMethod)).reduce((a, b) => a + (Number(b.amount) || 0), 0)
+  const nequiTotal = cashSummary?.today?.methodTotals?.transferencia ?? validLedgerTx.filter(t => t.type === 'Ingreso' && !isCashPayment(t.paymentMethod) && !isCardPayment(t.paymentMethod)).reduce((a, b) => a + (Number(b.amount) || 0), 0)
+  const cardTotal = cashSummary?.today?.methodTotals?.tarjeta ?? validLedgerTx.filter(t => t.type === 'Ingreso' && isCardPayment(t.paymentMethod)).reduce((a, b) => a + (Number(b.amount) || 0), 0)
 
-  const activeCashOutflows = transactions
-    .filter(t => t.type === 'Egreso' && (t.paymentMethod === 'Efectivo' || !t.paymentMethod))
-    .reduce((acc, t) => acc + t.amount, 0)
+  // Cash calculation strictly scoped to active session transactions
+  const activeSessionTx = activeCashSession
+    ? (transactions.some(t => t.sessionId === activeCashSession.id)
+        ? transactions.filter(t => t.sessionId === activeCashSession.id)
+        : (activeCashSession.transactions || []))
+    : []
+
+  const activeCashInflows = activeSessionTx
+    .filter(t => t.type === 'Ingreso' && isCashPayment(t.paymentMethod))
+    .reduce((acc, t) => acc + (Number(t.amount) || 0), 0)
+
+  const activeCashOutflows = activeSessionTx
+    .filter(t => t.type === 'Egreso' && isCashPayment(t.paymentMethod))
+    .reduce((acc, t) => acc + (Number(t.amount) || 0), 0)
 
   const expectedCashInBox = (activeCashSession?.initialBase || 0) + activeCashInflows - activeCashOutflows
   const realCashVal = parseCOPInput(actualCashInput)
   const currentDiscrepancy = realCashVal - expectedCashInBox
 
-  const handleAddTransaction = (e) => {
+  const handleAddTransaction = async (e) => {
     e.preventDefault()
     const parsedAmount = parseCOPInput(amount)
     if (!parsedAmount || !description) return
 
-    addTransaction({
-      id: `tx-${Date.now()}`,
-      type,
-      amount: parsedAmount,
-      description,
-      category,
-      paymentMethod,
-      date: getLocalDateString()
-    })
+    try {
+      await addTransaction({
+        type,
+        amount: parsedAmount,
+        description,
+        category,
+        paymentMethod,
+        date: getLocalDateString()
+      })
 
-    setAmount('')
-    setDescription('')
+      setAmount('')
+      setDescription('')
+    } catch (err) {
+      alert(err?.message || 'Error al guardar el movimiento en Caja.')
+    }
   }
 
-  const handleOpenSubmit = (e) => {
+  const handleOpenSubmit = async (e) => {
     e.preventDefault()
     const responsibleObj = teamMembers.find(m => m.id === openResponsibleId)
-    openCashSession({
-      responsibleId: openResponsibleId,
-      responsibleName: responsibleObj?.name || 'Responsable',
-      initialBase: parseCOPInput(openBase),
-      notes: openNotes
-    })
-    setShowOpenModal(false)
+    try {
+      await openCashSession({
+        responsibleId: openResponsibleId,
+        responsibleName: responsibleObj?.name || 'Responsable',
+        initialBase: parseCOPInput(openBase),
+        notes: openNotes
+      })
+      setShowOpenModal(false)
+    } catch (err) {
+      alert(err?.message || 'No se pudo abrir la sesión de caja.')
+    }
   }
 
   const handleOpenCloseModal = () => {
@@ -184,50 +202,62 @@ export default function AdminCaja() {
     setCloseStep('audit_reveal')
   }
 
-  const handleFinalizeAuditedClose = (e) => {
+  const handleFinalizeAuditedClose = async (e) => {
     e.preventDefault()
     const parsedActual = parseCOPInput(actualCashInput) || 0
     const diff = parsedActual - expectedCashInBox
 
-    closeCashSession({
-      actualCash: parsedActual,
-      notes: closeNotes
-    })
-
-    if (diff !== 0) {
-      reconcileCashSession({
-        sessionId: activeCashSession.id,
-        resolutionType: closeResolutionType,
-        amount: Math.abs(diff),
-        reason: closeResolutionReason || (diff < 0 ? `Faltante de turno: -$${Math.abs(diff).toLocaleString()} COP` : `Sobrante de turno: +$${diff.toLocaleString()} COP`),
-        resolvedBy: closeAuthorizedBy || 'Administración'
+    try {
+      const closedSession = await closeCashSession({
+        actualCash: parsedActual,
+        notes: closeNotes
       })
-      alert(`¡Cierre y Auditoría finalizados! Se ha registrado el descuadre de forma inmutable en el Historial.`)
-    } else {
-      alert(`🎉 ¡Caja Cerrada con éxito! Cuadre perfecto sin diferencias.`)
-    }
 
-    setShowCloseModal(false)
-    setCloseStep('blind_count')
-    setActualCashInput('')
-    setCloseNotes('')
-    setCloseResolutionReason('')
+      if (diff !== 0) {
+        if (currentUserRole === 'OWNER') {
+          await reconcileCashSession({
+            sessionId: closedSession?.id || activeCashSession.id,
+            resolutionType: closeResolutionType,
+            amount: Math.abs(diff),
+            reason: closeResolutionReason || (diff < 0 ? `Faltante de turno: -$${Math.abs(diff).toLocaleString()} COP` : `Sobrante de turno: +$${diff.toLocaleString()} COP`),
+            resolvedBy: closeAuthorizedBy || 'Catheryne Ríos (Propietaria)'
+          })
+          alert('¡Cierre y Auditoría finalizados! Se ha registrado el descuadre de forma inmutable en el Historial.')
+        } else {
+          alert(`Caja cerrada con diferencia de ${diff < 0 ? '-' : '+'}$${Math.abs(diff).toLocaleString()} COP. Queda en estado "Pendiente Reconciliación" para revisión de la Propietaria.`)
+        }
+      } else {
+        alert('🎉 ¡Caja Cerrada con éxito! Cuadre perfecto sin diferencias.')
+      }
+
+      setShowCloseModal(false)
+      setCloseStep('blind_count')
+      setActualCashInput('')
+      setCloseNotes('')
+      setCloseResolutionReason('')
+    } catch (err) {
+      alert(err?.message || 'Error al cerrar o reconciliar el turno de caja.')
+    }
   }
 
-  const handleReconcileSubmit = (e) => {
+  const handleReconcileSubmit = async (e) => {
     e.preventDefault()
     if (!reconcilingSession) return
 
-    reconcileCashSession({
-      sessionId: reconcilingSession.id,
-      resolutionType,
-      amount: Math.abs(reconcilingSession.difference),
-      reason: resolutionReason || `Saneamiento de descuadre de $${Math.abs(reconcilingSession.difference)} COP`,
-      resolvedBy
-    })
+    try {
+      await reconcileCashSession({
+        sessionId: reconcilingSession.id,
+        resolutionType,
+        amount: Math.abs(reconcilingSession.difference || 0),
+        reason: resolutionReason || `Saneamiento de descuadre de $${Math.abs(reconcilingSession.difference || 0)} COP`,
+        resolvedBy
+      })
 
-    setReconcilingSession(null)
-    setResolutionReason('')
+      setReconcilingSession(null)
+      setResolutionReason('')
+    } catch (err) {
+      alert(err?.message || 'Solo la Propietaria (OWNER) puede reconciliar descuadres de caja.')
+    }
   }
 
   return (
@@ -510,7 +540,7 @@ export default function AdminCaja() {
               <tbody>
                 {transactions.map(t => (
                   <tr key={t.id}>
-                    <td>{t.date}</td>
+                    <td>{toBogotaDateString(t.date)}</td>
                     <td>
                       <span className={`${styles.typePill} ${t.type === 'Ingreso' ? styles.pillIngreso : styles.pillEgreso}`}>
                         {t.type}
@@ -519,7 +549,7 @@ export default function AdminCaja() {
                     <td><span className={styles.methodTag}>{t.paymentMethod || 'Efectivo'}</span></td>
                     <td>{t.description}</td>
                     <td className={t.type === 'Ingreso' ? styles.inflowAmount : styles.outflowAmount}>
-                      {t.type === 'Ingreso' ? '+' : '-'}${t.amount.toLocaleString()}
+                      {t.type === 'Ingreso' ? '+' : '-'}${Number(t.amount || 0).toLocaleString()}
                     </td>
                   </tr>
                 ))}
@@ -556,18 +586,22 @@ export default function AdminCaja() {
               </tr>
             </thead>
             <tbody>
-              {cashSessions.map(session => (
+              {cashSessions.map(session => {
+                const countedCash = session.actualCash !== undefined && session.actualCash !== null
+                  ? session.actualCash
+                  : session.realCash
+                return (
                 <tr key={session.id}>
                   <td><strong>{session.responsibleName}</strong></td>
-                  <td>{session.openedAt}</td>
-                  <td>{session.closedAt || '— En Curso'}</td>
-                  <td>${session.initialBase.toLocaleString()} COP</td>
-                  <td>{session.expectedCash !== undefined ? `$${session.expectedCash.toLocaleString()} COP` : '—'}</td>
-                  <td>{session.realCash !== undefined ? `$${session.realCash.toLocaleString()} COP` : '—'}</td>
+                  <td>{toBogotaDateString(session.openedAt) || session.openedAt}</td>
+                  <td>{session.closedAt ? (toBogotaDateString(session.closedAt) || session.closedAt) : '— En Curso'}</td>
+                  <td>${Number(session.initialBase || 0).toLocaleString()} COP</td>
+                  <td>{session.expectedCash !== undefined && session.expectedCash !== null ? `$${Number(session.expectedCash).toLocaleString()} COP` : '—'}</td>
+                  <td>{countedCash !== undefined && countedCash !== null ? `$${Number(countedCash).toLocaleString()} COP` : '—'}</td>
                   <td>
-                    {session.difference !== undefined ? (
+                    {session.difference !== undefined && session.difference !== null ? (
                       <span className={session.difference === 0 ? styles.diffPerfect : session.difference < 0 ? styles.diffNegative : styles.diffPositive}>
-                        {session.difference === 0 ? '✓ $0 (Cuadrada)' : session.difference < 0 ? `⚠️ -${Math.abs(session.difference).toLocaleString()} COP` : `+${session.difference.toLocaleString()} COP`}
+                        {session.difference === 0 ? '✓ $0 (Cuadrada)' : session.difference < 0 ? `⚠️ -${Math.abs(session.difference).toLocaleString()} COP` : `+${Number(session.difference).toLocaleString()} COP`}
                       </span>
                     ) : '—'}
                   </td>
@@ -578,10 +612,14 @@ export default function AdminCaja() {
                   </td>
                   <td>
                     {session.status === 'Cerrada' && session.difference !== 0 && !session.isReconciled ? (
-                      <button className={styles.reconcileActionBtn} onClick={() => setReconcilingSession(session)}>
-                        <Scale size={14} />
-                        <span>Reconciliar Caja</span>
-                      </button>
+                      currentUserRole === 'OWNER' ? (
+                        <button className={styles.reconcileActionBtn} onClick={() => setReconcilingSession(session)}>
+                          <Scale size={14} />
+                          <span>Reconciliar Caja</span>
+                        </button>
+                      ) : (
+                        <span className={styles.noActionTag} title="Solo la Propietaria puede reconciliar descuadres">Solo Propietaria</span>
+                      )
                     ) : session.isReconciled && session.resolutionType ? (
                       <span className={styles.resolvedInfoTag} title={session.resolutionReason}>
                         <FileCheck2 size={12} />
@@ -592,7 +630,8 @@ export default function AdminCaja() {
                     )}
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>

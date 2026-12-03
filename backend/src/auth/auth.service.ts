@@ -130,4 +130,32 @@ export class AuthService {
 
     return { success: true, message: 'PIN Maestro actualizado exitosamente.' };
   }
+
+  async bindSpecialistSession(user: any, teamMemberId: string) {
+    if (!user || !['SPECIALIST', 'OWNER', 'ADMIN', 'ADMIN_SERVICIOS'].includes(user.role)) {
+      throw new UnauthorizedException('Sesión no autorizada.');
+    }
+    const cleanId = String(teamMemberId || '').trim();
+    if (!cleanId) {
+      throw new BadRequestException('Debes seleccionar un perfil de especialista.');
+    }
+    const member = await this.prisma.teamMember.findUnique({
+      where: { id: cleanId },
+    });
+    if (!member || !member.active) {
+      throw new BadRequestException('La especialista seleccionada no existe o está inactiva.');
+    }
+    const payload = {
+      sub: 'staff-specialist',
+      name: member.name,
+      role: 'SPECIALIST',
+      teamMemberId: member.id,
+    };
+    return {
+      accessToken: this.jwtService.sign(payload),
+      teamMemberId: member.id,
+      name: member.name,
+      role: 'SPECIALIST',
+    };
+  }
 }

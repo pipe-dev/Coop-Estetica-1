@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { 
   ChevronLeft, 
   ChevronRight, 
@@ -39,13 +39,8 @@ const months = [
 ]
 const weekDays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 
-const timeSlots = [
-  '09:00 AM', '09:30 AM', '10:00 AM', '10:30 AM', '11:00 AM', '11:30 AM',
-  '12:00 PM', '12:30 PM', '02:00 PM', '02:30 PM', '03:00 PM', '03:30 PM',
-  '04:00 PM', '04:30 PM', '05:00 PM', '05:30 PM', '06:00 PM'
-]
-
 function Booking() {
+  const location = useLocation()
   const { 
     addAppointment, 
     serviceCategories: adminCategories, 
@@ -69,9 +64,26 @@ function Booking() {
   // Bolsa de Tratamientos (Multi-Servicio)
   const [selectedServices, setSelectedServices] = useState([])
   const [showBagModal, setShowBagModal] = useState(false)
-  const [availableSlots, setAvailableSlots] = useState(timeSlots)
+  const [availableSlots, setAvailableSlots] = useState([])
+  const [slotsError, setSlotsError] = useState(false)
+  const [availabilityRetryTick, setAvailabilityRetryTick] = useState(0)
   const [suggestedSpecialist, setSuggestedSpecialist] = useState(null)
   const [isLoadingSlots, setIsLoadingSlots] = useState(false)
+
+  // Preseleccionar servicio si llega desde /servicios
+  useEffect(() => {
+    const preServiceId = location.state?.preselectedServiceId
+    if (!preServiceId || !Array.isArray(currentCategories) || currentCategories.length === 0) return
+    for (const cat of currentCategories) {
+      const foundSrv = (cat.services || []).find(s => s.id === preServiceId && s.active !== false)
+      if (foundSrv) {
+        setBooking(prev => ({ ...prev, category: cat.id, service: foundSrv.id }))
+        setSelectedServices([{ ...foundSrv, categoryName: cat.name }])
+        setActiveStep(2)
+        break
+      }
+    }
+  }, [location.state?.preselectedServiceId, currentCategories])
 
   // Duración e Inversión Total Acumulada
   const totalDuration = useMemo(() => {
@@ -164,31 +176,34 @@ function Booking() {
 
     let isMounted = true
     setIsLoadingSlots(true)
+    setSlotsError(false)
 
     const dur = totalDuration > 0 ? totalDuration : 60
     api.getAvailability(booking.date, dur, booking.specialist)
       .then(res => {
         if (!isMounted) return
-        if (res?.availableSlots && res.availableSlots.length > 0) {
-          setAvailableSlots(res.availableSlots)
-        } else if (res?.availableSlots && res.availableSlots.length === 0) {
+        if (!res || !Array.isArray(res.availableSlots)) {
+          setSlotsError(true)
           setAvailableSlots([])
-        } else {
-          setAvailableSlots(timeSlots)
+          return
         }
-        if (res?.suggestedSpecialistId) {
+        setAvailableSlots(res.availableSlots)
+        if (res.suggestedSpecialistId) {
           setSuggestedSpecialist(res.suggestedSpecialistId)
         }
       })
       .catch(() => {
-        if (isMounted) setAvailableSlots(timeSlots)
+        if (isMounted) {
+          setSlotsError(true)
+          setAvailableSlots([])
+        }
       })
       .finally(() => {
         if (isMounted) setIsLoadingSlots(false)
       })
 
     return () => { isMounted = false }
-  }, [booking.date, booking.specialist, totalDuration])
+  }, [booking.date, booking.specialist, totalDuration, availabilityRetryTick])
 
   // 1-CLICK AUTO-ADVANCE HANDLERS
   const handleCategorySelect = (catId) => {
@@ -253,24 +268,35 @@ function Booking() {
     }
 
     try {
-      // 1. Registro directo en la Base de Datos (sin duplicar en AdminContext)
-      const serverResult = await api.bookAppointment(payload)
+      // 1. Registro directo en la Base de Datos (el servidor asigna el especialista real para "any")
+      const serverResult = await api.bookAppointment({
+        clientName: payload.clientName,
+        clientPhone: payload.clientPhone,
+        clientEmail: payload.clientEmail,
+        serviceId: payload.serviceId,
+        serviceIds: payload.serviceIds,
+        specialistId: booking.specialist === 'any' ? 'any' : payload.specialistId,
+        date: payload.date,
+        time: payload.time,
+      })
+
+      const finalConfirmation = {
+        ...payload,
+        ...serverResult,
+        id: serverResult?.id || `app-${Date.now()}`,
+        specialistId: serverResult?.specialistId || payload.specialistId,
+        specialistName: serverResult?.specialistName || payload.specialistName,
+        serviceName: serverResult?.serviceName || payload.serviceName,
+        price: serverResult?.price ?? payload.price,
+        duration: serverResult?.duration || totalDuration || 60,
+        status: serverResult?.status || 'Reservada',
+        categoryName: selectedServices[0]?.categoryName || selectedCategory?.name
+      }
 
       // 2. Guardar en el estado local tras confirmar la reserva en servidor
-      addAppointment(
-        {
-          id: serverResult?.id || `app-${Date.now()}`,
-          ...payload,
-          status: 'Reservada'
-        },
-        { skipApi: true }
-      )
+      addAppointment(finalConfirmation, { skipApi: true })
 
-      setConfirmedData({
-        ...payload,
-        id: serverResult?.id || `app-${Date.now()}`,
-        categoryName: selectedServices[0]?.categoryName || selectedCategory?.name
-      })
+      setConfirmedData(finalConfirmation)
 
       setActiveStep(4)
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -521,7 +547,7 @@ function Booking() {
                           </div>
                           <div className={styles.serviceOptMeta}>
                             <span className={styles.durationBadge}>
-                              <Clock size={13} /> {s.duration}
+                              <Clock size={13} /> {typeof s.duration === 'number' ? `${s.duration} min` : (s.duration || '60 min')}
                             </span>
                             <span className={styles.serviceOptPrice}>${s.price.toLocaleString()}</span>
                             <span style={{ fontSize: '0.75rem', color: isServiceSelected ? 'var(--color-gold)' : '#A3A3A3', fontWeight: 700 }}>
@@ -760,6 +786,23 @@ function Booking() {
                           <Clock size={28} style={{ animation: 'spin 1.5s linear infinite', margin: '0 auto 8px' }} />
                           <p style={{ fontSize: '0.85rem', fontWeight: 600 }}>Calculando horarios continuos...</p>
                         </div>
+                      ) : slotsError ? (
+                        <div style={{ textAlign: 'center', padding: '32px 16px', background: 'rgba(239,68,68,0.06)', borderRadius: 14, border: '1px solid rgba(239,68,68,0.28)' }}>
+                          <AlertTriangle size={28} style={{ color: '#EF4444', margin: '0 auto 8px' }} />
+                          <strong style={{ color: '#FFFFFF', fontSize: '0.9rem', display: 'block', marginBottom: 4 }}>
+                            No Pudimos Consultar la Disponibilidad Real
+                          </strong>
+                          <p style={{ color: '#D4D4D4', fontSize: '0.78rem', marginBottom: 12 }}>
+                            El servidor está despertando o hay una falla temporal de conexión. No mostramos horas falsas para evitar cruces de turnos.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setAvailabilityRetryTick(t => t + 1)}
+                            style={{ background: '#D4AF37', color: '#0D0D0D', border: 'none', borderRadius: 8, padding: '8px 16px', fontWeight: 700, cursor: 'pointer', fontSize: '0.8rem' }}
+                          >
+                            Reintentar Consulta
+                          </button>
+                        </div>
                       ) : availableSlots.length === 0 ? (
                         <div style={{ textAlign: 'center', padding: '32px 16px', background: 'rgba(255,255,255,0.03)', borderRadius: 14, border: '1px solid rgba(212,175,55,0.2)' }}>
                           <AlertTriangle size={28} style={{ color: '#F59E0B', margin: '0 auto 8px' }} />
@@ -991,7 +1034,8 @@ function Booking() {
                             title: `Cita: ${confirmedData.serviceName}`,
                             description: `Tratamiento: ${confirmedData.serviceName}\nEspecialista: ${confirmedData.specialistName}\nLugar: Catheryne Ríos Estética`,
                             date: confirmedData.date,
-                            time: confirmedData.time
+                            time: confirmedData.time,
+                            durationMinutes: confirmedData.duration || totalDuration || 60
                           })}
                           target="_blank"
                           rel="noreferrer"
@@ -1007,6 +1051,7 @@ function Booking() {
                             description: `Tratamiento: ${confirmedData.serviceName}\nEspecialista: ${confirmedData.specialistName}\nLugar: Catheryne Ríos Estética`,
                             date: confirmedData.date,
                             time: confirmedData.time,
+                            durationMinutes: confirmedData.duration || totalDuration || 60,
                             filename: `cita-${confirmedData.date}.ics`
                           })}
                         >

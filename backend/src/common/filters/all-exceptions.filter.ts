@@ -10,7 +10,7 @@ import { Request, Response } from 'express';
 
 /**
  * Filtro Global de Excepciones (Security & Hardening)
- * Previene Information Disclosure (OWASP A05): Nunca expone stack traces de base de datos o rutas internas al cliente.
+ * Mapea errores conocidos de Prisma a códigos HTTP correctos sin exponer SQL/stack traces.
  */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -21,17 +21,29 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
-    const status =
-      exception instanceof HttpException
-        ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
+    let status = HttpStatus.INTERNAL_SERVER_ERROR;
+    let message: any = 'Ha ocurrido un error interno en el servidor.';
 
-    const message =
-      exception instanceof HttpException
-        ? exception.getResponse()
-        : 'Ha ocurrido un error interno en el servidor.';
+    if (exception instanceof HttpException) {
+      status = exception.getStatus();
+      message = exception.getResponse();
+    } else if (exception && typeof exception === 'object') {
+      const errObj = exception as Record<string, any>;
+      if (errObj.code === 'P2002') {
+        status = HttpStatus.CONFLICT;
+        message = 'Ya existe un registro con ese dato único.';
+      } else if (errObj.code === 'P2025') {
+        status = HttpStatus.NOT_FOUND;
+        message = 'El registro solicitado no existe o ya fue eliminado.';
+      } else if (errObj.code === 'P2003') {
+        status = HttpStatus.BAD_REQUEST;
+        message = 'Referencia inválida a un registro relacionado.';
+      } else if (errObj.name === 'PrismaClientValidationError') {
+        status = HttpStatus.BAD_REQUEST;
+        message = 'Datos inválidos o incompletos para procesar la solicitud.';
+      }
+    }
 
-    // Registrar error detallado en el log del servidor para depuración segura
     if (status >= 500) {
       this.logger.error(
         `[${request.method}] ${request.url} - Error 500:`,
@@ -39,7 +51,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
       );
     }
 
-    // Respuesta sanitizada para el cliente (Sin stack traces ni queries SQL)
     response.status(status).json({
       statusCode: status,
       timestamp: new Date().toISOString(),

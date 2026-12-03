@@ -23,12 +23,11 @@ export default function AdminAgenda() {
     teamMembers, 
     servicesList, 
     addAppointment, 
+    payAppointment,
     updateAppointmentStatus, 
     updateAppointment, 
     deleteAppointment, 
-    cancelAppointment, 
     reactivateAppointment, 
-    addTransaction,
     currentUserRole,
     currentSpecialistId,
     setCurrentSpecialistId
@@ -116,33 +115,36 @@ export default function AdminAgenda() {
   const [blockNotes, setBlockNotes] = useState('')
   const [activeTimeTab, setActiveTimeTab] = useState('start')
 
-  const handleBlockSubmit = (e) => {
+  const handleBlockSubmit = async (e) => {
     e.preventDefault()
     const specObj = teamMembers.find(m => m.id === blockSpecialistId)
     const finalReason = blockReason === 'Otro' ? (customBlockReason.trim() || 'Otro Motivo') : blockReason
 
-    addAppointment({
-      id: `block-${Date.now()}`,
-      clientName: `🚫 Espacio Bloqueado (${finalReason})`,
-      clientPhone: 'N/A',
-      serviceId: 'block',
-      serviceName: `[${finalReason}] ${blockNotes ? blockNotes : 'Bloqueo de Horario'}`,
-      specialistId: blockSpecialistId,
-      specialistName: specObj?.name || 'Especialista',
-      date: selectedDate,
-      time: `${blockStartTime} - ${blockEndTime}`,
-      price: 0,
-      status: 'Bloqueado',
-      isBlockedSlot: true,
-      blockStartTime,
-      blockEndTime,
-      blockReason: finalReason,
-      blockNotes
-    })
+    try {
+      await addAppointment({
+        clientName: `🚫 Espacio Bloqueado (${finalReason})`,
+        clientPhone: 'N/A',
+        serviceId: 'block',
+        serviceName: `[${finalReason}] ${blockNotes ? blockNotes : 'Bloqueo de Horario'}`,
+        specialistId: blockSpecialistId,
+        specialistName: specObj?.name || 'Especialista',
+        date: selectedDate,
+        time: `${blockStartTime} - ${blockEndTime}`,
+        price: 0,
+        status: 'Bloqueado',
+        isBlockedSlot: true,
+        blockStartTime,
+        blockEndTime,
+        blockReason: finalReason,
+        blockNotes
+      })
 
-    setShowBlockModal(false)
-    setBlockNotes('')
-    setCustomBlockReason('')
+      setShowBlockModal(false)
+      setBlockNotes('')
+      setCustomBlockReason('')
+    } catch (err) {
+      alert(err?.message || 'No se pudo bloquear la franja horaria.')
+    }
   }
 
   // Edit Modal State (Citas)
@@ -198,30 +200,33 @@ export default function AdminAgenda() {
     setEditStatus(app.status)
   }
 
-  const handleEditSubmit = (e) => {
+  const handleEditSubmit = async (e) => {
     e.preventDefault()
     if (!editingAppointment) return
 
     const sObj = servicesList.find(s => s.id === editServiceId)
     const mObj = teamMembers.find(m => m.id === editSpecialistId)
 
-    updateAppointment(editingAppointment.id, {
-      clientName: editClientName,
-      clientPhone: editClientPhone,
-      serviceId: editServiceId,
-      serviceName: sObj?.name || editingAppointment.serviceName,
-      price: sObj?.price || editingAppointment.price,
-      specialistId: editSpecialistId,
-      specialistName: mObj?.name || editingAppointment.specialistName,
-      date: editDate,
-      time: editTime,
-      status: editStatus
-    })
-
-    setEditingAppointment(null)
+    try {
+      await updateAppointment(editingAppointment.id, {
+        clientName: editClientName,
+        clientPhone: editClientPhone,
+        serviceId: editServiceId,
+        serviceName: sObj?.name || editingAppointment.serviceName,
+        price: sObj?.price || editingAppointment.price,
+        specialistId: editSpecialistId,
+        specialistName: mObj?.name || editingAppointment.specialistName,
+        date: editDate,
+        time: editTime,
+        status: editStatus
+      })
+      setEditingAppointment(null)
+    } catch (err) {
+      alert(err?.message || 'Error al actualizar la cita.')
+    }
   }
 
-  const handleEditBlockSubmit = (e) => {
+  const handleEditBlockSubmit = async (e) => {
     e.preventDefault()
     if (!editingBlockSlot) return
 
@@ -229,22 +234,29 @@ export default function AdminAgenda() {
     const formattedTimeRange = `${editBlockStartTime} - ${editBlockEndTime}`
     const finalReasonName = editBlockReason || 'Permiso / Almuerzo'
 
-    updateAppointment(editingBlockSlot.id, {
-      clientName: `🚫 Espacio Bloqueado (${finalReasonName})`,
-      serviceName: `[${finalReasonName}] Bloqueo de Horario`,
-      specialistId: editBlockSpecialistId,
-      specialistName: specialistObj?.name || editingBlockSlot.specialistName,
-      date: editBlockDate,
-      time: formattedTimeRange
-    })
-
-    setEditingBlockSlot(null)
+    try {
+      await updateAppointment(editingBlockSlot.id, {
+        clientName: `🚫 Espacio Bloqueado (${finalReasonName})`,
+        serviceName: `[${finalReasonName}] Bloqueo de Horario`,
+        specialistId: editBlockSpecialistId,
+        specialistName: specialistObj?.name || editingBlockSlot.specialistName,
+        date: editBlockDate,
+        time: formattedTimeRange
+      })
+      setEditingBlockSlot(null)
+    } catch (err) {
+      alert(err?.message || 'Error al actualizar el bloqueo.')
+    }
   }
 
-  const handleDeleteAppointment = (app) => {
-    if (app.serviceId === 'block') {
+  const handleDeleteAppointment = async (app) => {
+    if (app.isBlocked || app.status === 'Bloqueado' || app.serviceId === 'block') {
       if (window.confirm(`¿Estás seguro de desbloquear este horario de "${app.specialistName}"?`)) {
-        deleteAppointment(app.id)
+        try {
+          await deleteAppointment(app.id)
+        } catch (err) {
+          alert(err?.message || 'No se pudo desbloquear el horario.')
+        }
       }
     } else {
       setSelectedAppointmentForCancel(app)
@@ -323,55 +335,48 @@ export default function AdminAgenda() {
 
   const dateKeys = activeDates
 
-  const handleAddSubmit = (e) => {
+  const handleAddSubmit = async (e) => {
     e.preventDefault()
-    if (!clientName || !clientPhone) return
+    if (!clientName.trim() || !clientPhone.trim()) {
+      alert('El nombre y teléfono de la clienta son obligatorios.')
+      return
+    }
 
     const serviceObj = servicesList.find(s => s.id === serviceId)
     const specialistObj = teamMembers.find(m => m.id === specialistId)
 
-    addAppointment({
-      id: `app-${Date.now()}`,
-      clientName,
-      clientPhone,
-      serviceId,
-      serviceName: serviceObj?.name || 'Servicio de Estética',
-      specialistId,
-      specialistName: specialistObj?.name || 'Especialista',
-      date: addDate || selectedDate,
-      time,
-      price: serviceObj?.price || 150000,
-      status: 'Reservada'
-    })
+    try {
+      await addAppointment({
+        clientName: clientName.trim(),
+        clientPhone: clientPhone.trim(),
+        serviceId,
+        serviceName: serviceObj?.name || 'Servicio de Estética',
+        specialistId,
+        specialistName: specialistObj?.name || 'Especialista',
+        date: addDate || selectedDate,
+        time,
+        price: serviceObj?.price || 0,
+        status: 'Reservada'
+      })
 
-    setClientName('')
-    setClientPhone('')
-    setShowAddModal(false)
+      setClientName('')
+      setClientPhone('')
+      setShowAddModal(false)
+    } catch (err) {
+      alert(err?.message || 'No se pudo agendar la cita en esa franja horaria.')
+    }
   }
 
-  const handleConfirmSale = ({ appointmentId, paymentMethod, totalPrice, notes, commissionRate, commissionAmount, supplyCost, aestheticAmount }) => {
-    const appObj = appointments.find(a => a.id === appointmentId)
-    updateAppointmentStatus(appointmentId, 'Pagada', { 
-      commissionRate, 
+  const handleConfirmSale = async ({ appointmentId, paymentMethod, totalPrice, notes, commissionRate, commissionAmount, supplyCost, aestheticAmount }) => {
+    await payAppointment(appointmentId, {
+      paymentMethod,
+      totalPrice,
+      notes,
+      commissionRate,
       commissionAmount,
       supplyCost: supplyCost || 0,
       aestheticAmount: aestheticAmount !== undefined ? aestheticAmount : (totalPrice - commissionAmount),
-      paymentMethod
     })
-    addTransaction({
-      id: `tx-app-${Date.now()}`,
-      type: 'Ingreso',
-      amount: totalPrice,
-      description: `Cita Pagada: ${appObj?.serviceName || 'Servicio'} - ${appObj?.clientName || 'Cliente'}${notes ? ` (${notes})` : ''}`,
-      category: 'Servicios',
-      paymentMethod,
-      date: selectedDate,
-      specialistId: appObj?.specialistId,
-      specialistName: appObj?.specialistName,
-      serviceCategoryId: appObj?.service?.categoryId,
-      serviceCategoryName: appObj?.service?.category?.name,
-    })
-    setSelectedAppointmentForSale(null)
   }
 
   const activeSpecId = currentSpecialistId || activeSpecialistObj?.id
@@ -438,16 +443,14 @@ export default function AdminAgenda() {
             <select
               className={styles.selectInput}
               value={selectedSpecialist}
+              disabled={isSpecialist}
               onChange={e => {
-                const newId = e.target.value
-                setSelectedSpecialist(newId)
-                if (isSpecialist) {
-                  setCurrentSpecialistId(newId)
-                }
+                if (isSpecialist) return
+                setSelectedSpecialist(e.target.value)
               }}
             >
               {!isSpecialist && <option value="all">Todas las Especialistas</option>}
-              {teamMembers.map(m => (
+              {(isSpecialist && activeSpecialistObj ? [activeSpecialistObj] : teamMembers).map(m => (
                 <option key={m.id} value={String(m.id)}>
                   {isSpecialist ? `Perfil: ${m.name}` : m.name} ({m.role || 'Especialista'})
                 </option>
@@ -457,22 +460,24 @@ export default function AdminAgenda() {
 
         </div>
 
-        <div className={styles.btnGroupRow}>
-          <button className={styles.blockBtn} onClick={() => {
-            if (selectedSpecialist !== 'all') {
-              setBlockSpecialistId(selectedSpecialist)
-            }
-            setShowBlockModal(true)
-          }}>
-            <Clock size={15} />
-            <span>Bloquear Horario</span>
-          </button>
+        {!isSpecialist && (
+          <div className={styles.btnGroupRow}>
+            <button className={styles.blockBtn} onClick={() => {
+              if (selectedSpecialist !== 'all') {
+                setBlockSpecialistId(selectedSpecialist)
+              }
+              setShowBlockModal(true)
+            }}>
+              <Clock size={15} />
+              <span>Bloquear Horario</span>
+            </button>
 
-          <button className={styles.addBtn} onClick={() => setShowAddModal(true)}>
-            <Plus size={16} />
-            <span>Agendar Cita Manual</span>
-          </button>
-        </div>
+            <button className={styles.addBtn} onClick={() => setShowAddModal(true)}>
+              <Plus size={16} />
+              <span>Agendar Cita Manual</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* APPOINTMENTS TIMELINE / CATEGORIZED BY DATES */}
@@ -516,8 +521,8 @@ export default function AdminAgenda() {
                 ) : (
                   <div className={styles.cardsGrid}>
                     {group.map(app => {
-                    const isBlocked = app.clientName && app.clientName.includes('Espacio Bloqueado')
-                    const rawReason = app.clientName
+                    const isBlocked = app.isBlocked || app.status === 'Bloqueado' || (app.clientName && app.clientName.includes('Espacio Bloqueado'))
+                    const rawReason = (app.clientName || '')
                       .replace('🚫 Espacio Bloqueado', '')
                       .replace('Espacio Bloqueado', '')
                       .replace(/[()]/g, '')
@@ -531,25 +536,27 @@ export default function AdminAgenda() {
                               <span className={styles.syneBlockedTitle}>BLOQUEO</span>
                             </div>
 
-                            <div className={styles.cardHeaderRight}>
-                              <button
-                                type="button"
-                                className={styles.iconEditBtn}
-                                onClick={() => handleOpenEditModal(app)}
-                                title="Editar bloqueo"
-                              >
-                                <Edit2 size={13} />
-                              </button>
+                            {!isSpecialist && (
+                              <div className={styles.cardHeaderRight}>
+                                <button
+                                  type="button"
+                                  className={styles.iconEditBtn}
+                                  onClick={() => handleOpenEditModal(app)}
+                                  title="Editar bloqueo"
+                                >
+                                  <Edit2 size={13} />
+                                </button>
 
-                              <button
-                                type="button"
-                                className={styles.iconDeleteBtn}
-                                onClick={() => handleDeleteAppointment(app)}
-                                title="Eliminar bloqueo"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </div>
+                                <button
+                                  type="button"
+                                  className={styles.iconDeleteBtn}
+                                  onClick={() => handleDeleteAppointment(app)}
+                                  title="Eliminar bloqueo"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            )}
                           </div>
 
                           <div className={styles.blockedCardBody}>
@@ -563,14 +570,16 @@ export default function AdminAgenda() {
                             </div>
                           </div>
 
-                          <div className={styles.blockedCardFooter}>
-                            <button
-                              className={styles.unblockBtn}
-                              onClick={() => handleDeleteAppointment(app)}
-                            >
-                              <span>Desbloquear Horario</span>
-                            </button>
-                          </div>
+                          {!isSpecialist && (
+                            <div className={styles.blockedCardFooter}>
+                              <button
+                                className={styles.unblockBtn}
+                                onClick={() => handleDeleteAppointment(app)}
+                              >
+                                <span>Desbloquear Horario</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
                       )
                     }
@@ -587,23 +596,27 @@ export default function AdminAgenda() {
                               {app.status}
                             </span>
 
-                            <button
-                              type="button"
-                              className={styles.iconEditBtn}
-                              onClick={() => handleOpenEditModal(app)}
-                              title="Editar cita"
-                            >
-                              <Edit2 size={13} />
-                            </button>
+                            {!isSpecialist && (
+                              <>
+                                <button
+                                  type="button"
+                                  className={styles.iconEditBtn}
+                                  onClick={() => handleOpenEditModal(app)}
+                                  title="Editar cita"
+                                >
+                                  <Edit2 size={13} />
+                                </button>
 
-                            <button
-                              type="button"
-                              className={styles.iconDeleteBtn}
-                              onClick={() => handleDeleteAppointment(app)}
-                              title="Eliminar cita"
-                            >
-                              <Trash2 size={13} />
-                            </button>
+                                <button
+                                  type="button"
+                                  className={styles.iconDeleteBtn}
+                                  onClick={() => handleDeleteAppointment(app)}
+                                  title="Anular / Eliminar cita"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
 
@@ -648,13 +661,13 @@ export default function AdminAgenda() {
                           {app.status === 'Reservada' && (
                             <button
                               className={styles.attendBtn}
-                              onClick={() => updateAppointmentStatus(app.id, 'En Atención')}
+                              onClick={() => updateAppointmentStatus(app.id, 'En Atención').catch(err => alert(err?.message || 'Error al iniciar atención'))}
                             >
                               Iniciar Atención
                             </button>
                           )}
 
-                          {app.status === 'En Atención' && (
+                          {!isSpecialist && (app.status === 'En Atención' || app.status === 'Reservada') && (
                             <button
                               className={styles.finishBtn}
                               onClick={() => setSelectedAppointmentForSale(app)}
@@ -664,21 +677,21 @@ export default function AdminAgenda() {
                             </button>
                           )}
 
-                          {app.status !== 'Pagada' && app.status !== 'Cancelada' && (
+                          {!isSpecialist && app.status !== 'Pagada' && app.status !== 'Cancelada' && (
                             <button
                               className={styles.cancelBtn}
-                              onClick={() => updateAppointmentStatus(app.id, 'Cancelada')}
-                              title="Cancelar cita"
+                              onClick={() => setSelectedAppointmentForCancel(app)}
+                              title="Anular cita de forma auditada"
                             >
                               <XCircle size={14} />
                             </button>
                           )}
 
-                          {(app.status === 'Pagada' || app.status === 'Cancelada') && (
+                          {!isSpecialist && app.status === 'Cancelada' && (
                             <button
                               className={styles.reactivateBtn}
-                              onClick={() => reactivateAppointment(app.id)}
-                              title="Reactivar cita marcada por error"
+                              onClick={() => reactivateAppointment(app.id).catch(err => alert(err?.message || 'Error al reactivar cita'))}
+                              title="Reactivar cita cancelada por error"
                             >
                               <RotateCcw size={14} />
                               <span>Reactivar Cita</span>
@@ -761,6 +774,7 @@ export default function AdminAgenda() {
                   placeholder="Ej. 3001234567"
                   value={clientPhone}
                   onChange={e => setClientPhone(e.target.value)}
+                  required
                 />
               </div>
 

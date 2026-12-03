@@ -25,7 +25,7 @@ export class AppointmentsController {
     @Query('duration') duration?: string,
     @Query('specialistId') specialistId?: string,
   ) {
-    return this.appointmentsService.getAvailability(date, Number(duration) || 60, specialistId);
+    return this.appointmentsService.getAvailability(date, Number(duration) || 60, specialistId, { rejectPast: true });
   }
 
   // ----------------------------------------------------
@@ -34,7 +34,17 @@ export class AppointmentsController {
   @Throttle({ short: { limit: 3, ttl: 60000 }, medium: { limit: 6, ttl: 300000 } })
   @Post('book')
   async bookAppointment(@Body() body: any) {
-    return this.appointmentsService.bookAppointment(body);
+    return this.appointmentsService.bookAppointment(body, { rejectPast: true });
+  }
+
+  // ----------------------------------------------------
+  // ADMIN WALK-IN BOOKING (Permite turnos del día para recepción)
+  // ----------------------------------------------------
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
+  @Post('admin-book')
+  async adminBookAppointment(@Body() body: any) {
+    return this.appointmentsService.bookAppointment(body, { rejectPast: false });
   }
 
   // ----------------------------------------------------
@@ -50,21 +60,38 @@ export class AppointmentsController {
   ) {
     this.ensureAppointmentsAccess(req);
     const userRole = req.user?.role || role || 'OWNER';
-    const effectiveSpecialistId = req.user?.teamMemberId || specialistId;
+    // Seguridad IDOR: una SPECIALIST solo consulta el teamMemberId firmado dentro de su JWT
+    const effectiveSpecialistId = userRole === 'SPECIALIST'
+      ? req.user?.teamMemberId || undefined
+      : (req.user?.teamMemberId || specialistId);
     return this.appointmentsService.getAgendaForUser(
       { id: req.user?.id || '1', role: userRole, teamMemberId: effectiveSpecialistId },
       dateQuery
     );
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
+  @Post(':id/pay')
+  async payAppointment(
+    @Param('id') id: string,
+    @Body() body: { paymentMethod?: string; totalPrice?: number; commissionRate?: number; commissionAmount?: number; supplyCost?: number; aestheticAmount?: number; notes?: string },
+    @Request() req: any,
+  ) {
+    return this.appointmentsService.payAppointment(id, body, req.user);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Patch(':id/status')
   async updateStatus(
     @Param('id') id: string,
-    @Body() body: { status: string; commissionAmount?: number; commissionRate?: number; supplyCost?: number; aestheticAmount?: number; paymentMethod?: string },
+    @Body() body: { status: string; totalPrice?: number; commissionAmount?: number; commissionRate?: number; supplyCost?: number; aestheticAmount?: number; paymentMethod?: string; notes?: string },
     @Request() req: any
   ) {
     this.ensureAppointmentsAccess(req);
+    if (body?.status === 'Pagada') {
+      return this.appointmentsService.payAppointment(id, body, req.user);
+    }
     return this.appointmentsService.updateStatus(id, body.status, req.user, body);
   }
 

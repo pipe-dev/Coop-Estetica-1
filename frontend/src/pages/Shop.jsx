@@ -230,24 +230,34 @@ function Shop() {
                       </div>
                     )}
                     
-                    <div className={styles.productInfo}>
+                      <div className={styles.productInfo}>
                       <span className={styles.productBrand}>{product.brand}</span>
                       <h4 className={styles.productName}>{product.name}</h4>
-                      <span className={styles.productPrice}>${(product.price || 0).toLocaleString()} COP</span>
-                      
-                      <button 
-                        className={styles.addToCartBtn} 
-                        aria-label="Añadir al carrito"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          addToCart(product)
-                        }}
-                      >
-                        <span className={styles.btnLabel}>Añadir</span>
-                        <div className={styles.btnIconWrapper}>
-                           <ArrowRight size={16} strokeWidth={1} />
-                        </div>
-                      </button>
+                      {(() => {
+                        const isOut = product.active === false || product.status === 'Agotado' || (Number(product.stock) || 0) <= 0
+                        const hasSale = product.salePrice && Number(product.salePrice) > 0 && Number(product.salePrice) < Number(product.price)
+                        const displayPrice = hasSale ? Number(product.salePrice) : Number(product.price || 0)
+                        return (
+                          <>
+                            <span className={styles.productPrice}>${displayPrice.toLocaleString()} COP</span>
+                            <button
+                              className={styles.addToCartBtn}
+                              disabled={isOut}
+                              aria-label={isOut ? 'Producto agotado' : 'Añadir al carrito'}
+                              style={isOut ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                if (!isOut) addToCart(product)
+                              }}
+                            >
+                              <span className={styles.btnLabel}>{isOut ? 'Agotado' : 'Añadir'}</span>
+                              <div className={styles.btnIconWrapper}>
+                                <ArrowRight size={16} strokeWidth={1} />
+                              </div>
+                            </button>
+                          </>
+                        )
+                      })()}
                     </div>
                   </LiquidGlassIos26>
                 </motion.article>

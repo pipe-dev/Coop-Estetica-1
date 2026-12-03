@@ -2,6 +2,8 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppointmentsService } from '../appointments/appointments.service';
 import * as https from 'https';
+import { getTodayBogotaStr, parseBogotaDateToDate } from '../common/utils/bogota-date';
+import { sanitizeEmail, sanitizePhone, sanitizeString } from '../common/utils/sanitizer';
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
@@ -251,8 +253,7 @@ function groqFetch(apiKey: string, model: string, messages: any[], tools?: any[]
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${apiKey}`,
         'Content-Length': Buffer.byteLength(payload)
-      },
-      agent: new https.Agent({ rejectUnauthorized: false })
+      }
     };
 
     const req = https.request(options, (res) => {
@@ -293,14 +294,14 @@ export class AiService implements OnModuleInit {
 
     switch (name) {
       case 'get_caja_summary': {
-        const targetDate = args.date || new Date().toISOString().split('T')[0];
+        const targetDate = args.date || getTodayBogotaStr();
         const activeSession = await this.prisma.cashSession.findFirst({
           where: { status: 'Abierta' },
           orderBy: { openedAt: 'desc' }
         });
 
-        const startOfDay = new Date(`${targetDate}T00:00:00.000Z`);
-        const endOfDay = new Date(`${targetDate}T23:59:59.999Z`);
+        const startOfDay = new Date(`${targetDate}T00:00:00.000-05:00`);
+        const endOfDay = new Date(`${targetDate}T23:59:59.999-05:00`);
 
         const transactions = await this.prisma.transaction.findMany({
           where: { date: { gte: startOfDay, lte: endOfDay } }
@@ -328,7 +329,7 @@ export class AiService implements OnModuleInit {
       }
 
       case 'get_agenda': {
-        const targetDate = args.date || new Date().toISOString().split('T')[0];
+        const targetDate = args.date || getTodayBogotaStr();
         const whereClause: any = {
           date: targetDate,
           status: { notIn: ['Cancelada'] }
@@ -510,12 +511,18 @@ export class AiService implements OnModuleInit {
 
       case 'create_product': {
         try {
+          const parsedPrice = Number(args.price);
+          const parsedStock = args.stock !== undefined ? parseInt(String(args.stock), 10) : 10;
+          if (!args.name || !Number.isFinite(parsedPrice) || parsedPrice < 0 || !Number.isFinite(parsedStock) || parsedStock < 0) {
+            return { didMutate: false, result: { success: false, error: 'Nombre, precio válido (>=0) y stock (>=0) requeridos.' } };
+          }
           const product = await this.prisma.product.create({
             data: {
-              name: args.name,
-              price: parseFloat(args.price as any) || 50000,
-              stock: parseInt(args.stock as any, 10) || 10,
-              category: args.category || 'facial',
+              name: sanitizeString(args.name, 120),
+              price: Math.round(parsedPrice),
+              stock: parsedStock,
+              status: parsedStock > 0 ? 'Disponible' : 'Agotado',
+              category: sanitizeString(args.category || 'facial', 60) || 'facial',
               brand: 'Catheryne Ríos Luxury'
             }
           });
@@ -575,13 +582,16 @@ export class AiService implements OnModuleInit {
             orderBy: { openedAt: 'desc' }
           });
 
-          const rawAmount = parseFloat(args.amount as any) || 0;
+          const rawAmount = Math.round(Number(args.amount));
+          if (!Number.isFinite(rawAmount) || rawAmount <= 0) {
+            return { didMutate: false, result: { success: false, error: 'El monto del movimiento debe ser un valor positivo en COP.' } };
+          }
           const typeStr = (args.type || '').toLowerCase();
           const isEgreso = typeStr.includes('egreso') || typeStr.includes('gasto');
           const type = isEgreso ? 'Egreso' : 'Ingreso';
-          const description = args.description || (type === 'Ingreso' ? 'Ingreso registrado por Catheryne AI' : 'Gasto registrado por Catheryne AI');
-          const category = args.category || (type === 'Ingreso' ? 'Servicios' : 'Insumos');
-          const paymentMethod = args.paymentMethod || 'Efectivo';
+          const description = sanitizeString(args.description || '', 200) || (type === 'Ingreso' ? 'Ingreso registrado por Catheryne AI' : 'Gasto registrado por Catheryne AI');
+          const category = sanitizeString(args.category || '', 80) || (type === 'Ingreso' ? 'Servicios' : 'Insumos');
+          const paymentMethod = sanitizeString(args.paymentMethod || 'Efectivo', 60) || 'Efectivo';
 
           const tx = await this.prisma.transaction.create({
             data: {
@@ -591,7 +601,7 @@ export class AiService implements OnModuleInit {
               description,
               category,
               paymentMethod,
-              date: new Date()
+              date: parseBogotaDateToDate(getTodayBogotaStr()) || new Date()
             }
           });
 
@@ -606,7 +616,7 @@ export class AiService implements OnModuleInit {
                 description: tx.description,
                 category: tx.category,
                 paymentMethod: tx.paymentMethod,
-                date: tx.date.toISOString().split('T')[0]
+                date: getTodayBogotaStr(tx.date)
               }
             },
             result: {
@@ -625,17 +635,21 @@ export class AiService implements OnModuleInit {
 
       case 'create_specialist': {
         try {
-          const commissionRate = parseFloat(args.commissionRate as any) || 45;
+          const rawRate = args.commissionRate !== undefined ? Number(args.commissionRate) : 45;
+          if (!args.name || !Number.isFinite(rawRate) || rawRate < 0 || rawRate > 100) {
+            return { didMutate: false, result: { success: false, error: 'Nombre requerido y comisión válida entre 0 y 100%.' } };
+          }
+          const cleanSpecName = sanitizeString(args.name, 100);
           const specialist = await this.prisma.teamMember.create({
             data: {
-              name: args.name,
-              role: args.role || 'Especialista',
-              phone: args.phone || '',
-              avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(args.name)}&background=D4AF37&color=fff`,
-              bio: args.bio || '',
-              experience: args.experience || '3 años',
+              name: cleanSpecName,
+              role: sanitizeString(args.role || 'Especialista', 80) || 'Especialista',
+              phone: sanitizePhone(args.phone || ''),
+              avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(cleanSpecName)}&background=D4AF37&color=fff`,
+              bio: sanitizeString(args.bio || '', 400),
+              experience: sanitizeString(args.experience || '3 años', 40) || '3 años',
               color: '#D4AF37',
-              commissionRate,
+              commissionRate: rawRate,
               active: true
             }
           });
@@ -662,7 +676,7 @@ export class AiService implements OnModuleInit {
 
       case 'create_service': {
         try {
-          const categoryName = args.categoryName || 'Tratamientos Generales';
+          const categoryName = sanitizeString(args.categoryName || 'Tratamientos Generales', 80) || 'Tratamientos Generales';
           let category = await this.prisma.serviceCategory.findFirst({
             where: { name: { equals: categoryName, mode: 'insensitive' } }
           });
@@ -678,16 +692,19 @@ export class AiService implements OnModuleInit {
             });
           }
 
-          const price = parseFloat(args.price as any) || 50000;
-          const duration = parseInt(args.duration as any, 10) || 60;
+          const price = Number(args.price !== undefined ? args.price : 50000);
+          const duration = parseInt(String(args.duration || 60), 10) || 60;
+          if (!args.name || !Number.isFinite(price) || price < 0 || duration < 5 || duration > 600) {
+            return { didMutate: false, result: { success: false, error: 'Nombre válido, precio (>=0) y duración entre 5 y 600 min requeridos.' } };
+          }
 
           const service = await this.prisma.service.create({
             data: {
-              name: args.name,
+              name: sanitizeString(args.name, 120),
               categoryId: category.id,
-              price,
+              price: Math.round(price),
               duration,
-              description: args.description || '',
+              description: sanitizeString(args.description || '', 400),
               active: true
             }
           });
@@ -717,19 +734,23 @@ export class AiService implements OnModuleInit {
 
       case 'create_client': {
         try {
-          const phone = String(args.phone).trim();
+          const phone = sanitizePhone(args.phone);
+          const cleanClientName = sanitizeString(args.name, 100);
+          if (!cleanClientName || cleanClientName.length < 2 || !phone || phone.length < 7) {
+            return { didMutate: false, result: { success: false, error: 'Nombre (>=2 letras) y teléfono válido (>=7 dígitos) requeridos.' } };
+          }
           const client = await this.prisma.client.upsert({
             where: { phone },
             update: {
-              name: args.name,
-              email: args.email || undefined,
-              notes: args.notes || undefined
+              name: cleanClientName,
+              email: args.email ? sanitizeEmail(args.email) || undefined : undefined,
+              notes: args.notes ? sanitizeString(args.notes, 400) : undefined
             },
             create: {
-              name: args.name,
+              name: cleanClientName,
               phone,
-              email: args.email || null,
-              notes: args.notes || ''
+              email: args.email ? sanitizeEmail(args.email) : null,
+              notes: args.notes ? sanitizeString(args.notes, 400) : ''
             }
           });
 
@@ -755,31 +776,43 @@ export class AiService implements OnModuleInit {
 
       case 'cancel_appointment': {
         try {
-          const whereClause: any = { status: { notIn: ['Cancelada'] } };
+          const whereClause: any = { status: { in: ['Reservada', 'En Atención'] } };
           if (args.clientName) {
-            whereClause.clientName = { contains: args.clientName, mode: 'insensitive' };
+            whereClause.clientName = { contains: String(args.clientName).trim(), mode: 'insensitive' };
           }
           if (args.date) {
             whereClause.date = args.date;
           }
 
-          const targetApp = await this.prisma.appointment.findFirst({
+          const matches = await this.prisma.appointment.findMany({
             where: whereClause,
-            orderBy: { createdAt: 'desc' }
+            orderBy: { createdAt: 'desc' },
+            take: 5,
           });
 
-          if (!targetApp) {
+          if (matches.length === 0) {
             return {
               didMutate: false,
-              result: { success: false, error: `No se encontró ninguna cita activa para "${args.clientName || 'la clienta'}" en la fecha indicada.` }
+              result: { success: false, error: `No se encontró ninguna cita pendiente (Reservada/En Atención) para "${args.clientName || 'la clienta'}" en la fecha indicada. Las citas ya Pagadas deben anularse desde el modal administrativo.` }
             };
           }
 
+          if (matches.length > 1) {
+            return {
+              didMutate: false,
+              result: {
+                success: false,
+                error: `Se encontraron ${matches.length} citas activas coincidentes (${matches.map(m => `${m.clientName} - ${m.date} ${m.time}`).join('; ')}). Indica fecha o nombre completo exacto para cancelar sin errores.`,
+              }
+            };
+          }
+
+          const targetApp = matches[0];
           const updated = await this.prisma.appointment.update({
             where: { id: targetApp.id },
             data: {
               status: 'Cancelada',
-              cancelReason: args.reason || 'Cancelada por Catheryne AI a petición de la Propietaria',
+              cancelReason: sanitizeString(args.reason || 'Cancelada por Catheryne AI a petición de la Propietaria', 150),
               canceledBy: 'Catheryne AI',
               canceledAt: new Date()
             }
@@ -840,10 +873,17 @@ export class AiService implements OnModuleInit {
 
     const isSystemBlank = teamCount === 0 && servicesCount === 0;
 
-    // Asegurar directiva de sistema para idioma y estilo de Catheryne
-    const workingMessages = [...incomingMessages];
-    if (!workingMessages.some(m => m.role === 'system')) {
-      workingMessages.unshift({
+    // Siempre imponer el prompt de sistema oficial del servidor e ignorar roles 'system'/'tool' enviados por cliente
+    const sanitizedClientMessages = (Array.isArray(incomingMessages) ? incomingMessages : [])
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+      .slice(-20)
+      .map((m) => ({
+        role: m.role,
+        content: m.content.slice(0, 3000),
+      }));
+
+    const workingMessages: any[] = [
+      {
         role: 'system',
         content: `ERES "Catheryne AI", copiloto ejecutiva y directora operativa de "Catheryne Ríos Estética".
 Hablas en español de Colombia ($ COP) con tono elegante, profesional, cálido, directivo y resolutivo.
@@ -896,9 +936,10 @@ REGLAS DE OPERACIÓN:
 MEMORIA ACTIVA Y CONTINUIDAD CONVERSACIONAL (REGLA DE CONTEXTO):
 - Tienes memoria perfecta del historial de la conversación en curso con Catheryne.
 - Analiza siempre los mensajes anteriores del diálogo: si Catheryne dice "agrégala a ella", "cancela esa cita", "cámbiale la comisión a 50%", "¿cuánto era el precio de ese servicio?", o "repíteme lo anterior", IDENTIFICA Y CONECTA INMEDIATAMENTE la persona, servicio, cita o tema al que se refiere sin pedirle que te lo repita.
-- Mantén coherencia: si acabas de registrar o consultar una especialista, cita o transacción en turnos previos, usa esos mismos datos en las respuestas siguientes.`
-      });
-    }
+- Mantén coherencia: si acabas de registrar o consultar una especialista, cita o transacción en turnos previos, usa esos mismos datos en las respuestas siguientes.`,
+      },
+      ...sanitizedClientMessages,
+    ];
 
     for (const key of uniqueKeys) {
       for (const model of ACTIVE_MODELS) {

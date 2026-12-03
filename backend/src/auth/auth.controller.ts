@@ -32,6 +32,12 @@ export class AuthController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Post('specialist-session')
+  async bindSpecialistSession(@Body() body: { teamMemberId: string }, @Request() req: any) {
+    return this.authService.bindSpecialistSession(req.user, body?.teamMemberId);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Get('profile')
   getProfile(@Request() req) {
     return req.user;

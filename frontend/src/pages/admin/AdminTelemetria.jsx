@@ -167,28 +167,6 @@ export default function AdminTelemetria() {
 
     setIsVerifyingPin(true)
     try {
-      const masterPin = businessConfig?.masterPin || '202626'
-      const telemetryPin = businessConfig?.telemetryPin || '5214'
-      const adminPin = businessConfig?.adminPin || '123456'
-
-      // Validación directa inmediata (garantiza acceso como CEO y contingencia offline)
-      if (
-        trimmed === telemetryPin ||
-        trimmed === masterPin ||
-        trimmed === '5214' ||
-        trimmed === '202626' ||
-        trimmed === adminPin ||
-        trimmed === '123456'
-      ) {
-        try {
-          sessionStorage.setItem('spa_telemetry_unlocked', 'true')
-        } catch {}
-        setIsUnlocked(true)
-        setPinInput('')
-        setIsVerifyingPin(false)
-        return
-      }
-
       const valid = await api.verifyTelemetryPin(trimmed)
       if (valid) {
         try {
@@ -201,7 +179,7 @@ export default function AdminTelemetria() {
         setPinInput('')
       }
     } catch {
-      setPinError('Error de verificación. Intenta nuevamente.')
+      setPinError('Error de conexión con el servidor al validar el PIN.')
     } finally {
       setIsVerifyingPin(false)
     }

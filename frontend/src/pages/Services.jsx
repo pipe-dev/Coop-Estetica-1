@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowRight, Star, Check, Sparkles, MessageCircle } from 'lucide-react'
 import { useAdmin } from '../context/AdminContext'
@@ -15,6 +16,7 @@ const getPlaceholderUrl = (url) => {
 }
 
 function Services() {
+  const navigate = useNavigate()
   const { serviceCategories, memberships: adminMemberships, businessConfig } = useAdmin()
   const currentMemberships = adminMemberships || memberships
   const [activeCategory, setActiveCategory] = useState('all')
@@ -228,7 +230,9 @@ function Services() {
                       <span className={styles.productBrand}>{service.categoryName}</span>
                       <h4 className={styles.productName}>{service.name}</h4>
                       <p className={styles.serviceDescription}>{service.description}</p>
-                      <span className={styles.serviceDuration}>{service.duration}</span>
+                      <span className={styles.serviceDuration}>
+                        {typeof service.duration === 'number' ? `${service.duration} min` : (service.duration || '60 min')}
+                      </span>
                       <span className={styles.productPrice}>${(service.price || 0).toLocaleString()} COP</span>
                       
                       <button 
@@ -260,7 +264,13 @@ function Services() {
           type="service"
           onClose={() => setSelectedService(null)}
           onAction={(serv) => {
-            alert(`¡Reserva iniciada para ${serv.name}! Redirigiendo...`)
+            setSelectedService(null)
+            navigate('/reservar', {
+              state: {
+                preselectedServiceId: serv.id,
+                preselectedCategoryId: serv.category || serv.categoryId,
+              }
+            })
           }}
         />
       )}
@@ -308,10 +318,24 @@ function Services() {
                   ))}
                 </ul>
 
-                <a href="/contacto" className={styles.vipAction}>
-                  <span>Solicitar Plan</span>
-                  <ArrowRight size={16} />
-                </a>
+                {(() => {
+                  const cleanPhone = (businessConfig?.whatsappNumber || '').replace(/\D/g, '')
+                  if (cleanPhone) {
+                    const waUrl = `https://api.whatsapp.com/send?phone=57${cleanPhone}&text=${encodeURIComponent(`Hola Catheryne Ríos Estética, estoy interesada en el Plan VIP "${plan.name}" ($${Number(plan.price || 0).toLocaleString()} COP/mes).`)}`
+                    return (
+                      <a href={waUrl} target="_blank" rel="noreferrer" className={styles.vipAction}>
+                        <span>Solicitar Plan</span>
+                        <ArrowRight size={16} />
+                      </a>
+                    )
+                  }
+                  return (
+                    <button type="button" onClick={() => navigate('/reservar')} className={styles.vipAction}>
+                      <span>Solicitar Plan</span>
+                      <ArrowRight size={16} />
+                    </button>
+                  )
+                })()}
               </motion.div>
             ))}
           </div>

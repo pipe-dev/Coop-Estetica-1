@@ -89,148 +89,55 @@ export default function AdminSecurityGate({ children }) {
         return
       }
 
-      // Fallback resiliente: Si la API no responde o el backend en Render está en reposo
-      const expectedOwner = businessConfig?.masterPin || '202626'
-      const expectedServicesAdmin = businessConfig?.servicesAdminPin || businessConfig?.adminPin || '111111'
-      const expectedProductsAdmin = businessConfig?.productsAdminPin || '222222'
-      const expectedSpecialist = businessConfig?.specialistPin || '777777'
-
-      if (input === expectedOwner || input === '202626') {
-        setCurrentUserRole('OWNER')
-        try {
-          const fallbackToken = 'local-owner-token-' + Date.now()
-          sessionStorage.setItem('spa_admin_token', fallbackToken)
-          sessionStorage.setItem('spa_admin_authed', 'true')
-          sessionStorage.setItem('spa_admin_role', 'OWNER')
-          localStorage.setItem('spa_admin_token', fallbackToken)
-          localStorage.setItem('spa_admin_authed', 'true')
-          localStorage.setItem('spa_admin_current_role', 'OWNER')
-        } catch (e) {}
-        setIsAuthenticated(true)
-        setIsSubmitting(false)
-        if (refreshData) setTimeout(() => refreshData(), 50)
-        return
-      } else if (input === expectedServicesAdmin || input === '111111' || input === '123456') {
-        setCurrentUserRole('ADMIN_SERVICIOS')
-        try {
-          const fallbackToken = 'local-services-token-' + Date.now()
-          sessionStorage.setItem('spa_admin_token', fallbackToken)
-          sessionStorage.setItem('spa_admin_authed', 'true')
-          sessionStorage.setItem('spa_admin_role', 'ADMIN_SERVICIOS')
-          localStorage.setItem('spa_admin_token', fallbackToken)
-          localStorage.setItem('spa_admin_authed', 'true')
-          localStorage.setItem('spa_admin_current_role', 'ADMIN_SERVICIOS')
-        } catch (e) {}
-        setIsAuthenticated(true)
-        setIsSubmitting(false)
-        if (refreshData) setTimeout(() => refreshData(), 50)
-        return
-      } else if (input === expectedProductsAdmin || input === '222222') {
-        setCurrentUserRole('ADMIN_PRODUCTOS')
-        try {
-          const fallbackToken = 'local-products-token-' + Date.now()
-          sessionStorage.setItem('spa_admin_token', fallbackToken)
-          sessionStorage.setItem('spa_admin_authed', 'true')
-          sessionStorage.setItem('spa_admin_role', 'ADMIN_PRODUCTOS')
-          localStorage.setItem('spa_admin_token', fallbackToken)
-          localStorage.setItem('spa_admin_authed', 'true')
-          localStorage.setItem('spa_admin_current_role', 'ADMIN_PRODUCTOS')
-        } catch (e) {}
-        setIsAuthenticated(true)
-        setIsSubmitting(false)
-        if (refreshData) setTimeout(() => refreshData(), 50)
-        return
-      } else if (input === expectedSpecialist || input === '777777') {
-        const fallbackToken = 'local-spec-token-' + Date.now()
-        setPendingAuthToken(fallbackToken)
-        setPendingSpecialistSelect(true)
+      if (res?.networkError) {
+        setErrorMsg('No se pudo conectar con el servidor de PostgreSQL. Verifica tu conexión e intenta nuevamente.')
         setIsSubmitting(false)
         return
       }
 
-      setErrorMsg('PIN de acceso incorrecto o no autorizado.')
+      setErrorMsg(res?.error || 'PIN de acceso incorrecto o no autorizado.')
       setPin('')
       setIsSubmitting(false)
     } catch (err) {
-      console.warn('[SecurityGate] Error de conexión, aplicando fallback:', err)
-      // Fallback de contingencia ante caída de red
-      if (input === '202626' || input === (businessConfig?.masterPin || '202626')) {
-        setCurrentUserRole('OWNER')
-        try {
-          const fallbackToken = 'local-owner-token-' + Date.now()
-          sessionStorage.setItem('spa_admin_token', fallbackToken)
-          sessionStorage.setItem('spa_admin_authed', 'true')
-          sessionStorage.setItem('spa_admin_role', 'OWNER')
-          localStorage.setItem('spa_admin_token', fallbackToken)
-          localStorage.setItem('spa_admin_authed', 'true')
-          localStorage.setItem('spa_admin_current_role', 'OWNER')
-        } catch (e) {}
-        setIsAuthenticated(true)
-        setIsSubmitting(false)
-        if (refreshData) setTimeout(() => refreshData(), 50)
-        return
-      } else if (input === '111111' || input === '123456' || input === (businessConfig?.servicesAdminPin || '111111')) {
-        setCurrentUserRole('ADMIN_SERVICIOS')
-        try {
-          const fallbackToken = 'local-services-token-' + Date.now()
-          sessionStorage.setItem('spa_admin_token', fallbackToken)
-          sessionStorage.setItem('spa_admin_authed', 'true')
-          sessionStorage.setItem('spa_admin_role', 'ADMIN_SERVICIOS')
-          localStorage.setItem('spa_admin_token', fallbackToken)
-          localStorage.setItem('spa_admin_authed', 'true')
-          localStorage.setItem('spa_admin_current_role', 'ADMIN_SERVICIOS')
-        } catch (e) {}
-        setIsAuthenticated(true)
-        setIsSubmitting(false)
-        if (refreshData) setTimeout(() => refreshData(), 50)
-        return
-      } else if (input === '222222' || input === (businessConfig?.productsAdminPin || '222222')) {
-        setCurrentUserRole('ADMIN_PRODUCTOS')
-        try {
-          const fallbackToken = 'local-products-token-' + Date.now()
-          sessionStorage.setItem('spa_admin_token', fallbackToken)
-          sessionStorage.setItem('spa_admin_authed', 'true')
-          sessionStorage.setItem('spa_admin_role', 'ADMIN_PRODUCTOS')
-          localStorage.setItem('spa_admin_token', fallbackToken)
-          localStorage.setItem('spa_admin_authed', 'true')
-          localStorage.setItem('spa_admin_current_role', 'ADMIN_PRODUCTOS')
-        } catch (e) {}
-        setIsAuthenticated(true)
-        setIsSubmitting(false)
-        if (refreshData) setTimeout(() => refreshData(), 50)
-        return
-      } else if (input === '777777' || input === (businessConfig?.specialistPin || '777777')) {
-        const fallbackToken = 'local-spec-token-' + Date.now()
-        setPendingAuthToken(fallbackToken)
-        setPendingSpecialistSelect(true)
-        setIsSubmitting(false)
-        return
-      }
-
-      setErrorMsg('Error de conexión con el servidor de autenticación.')
+      console.warn('[SecurityGate] Error de conexión con el servidor de autenticación:', err)
+      setErrorMsg('Error de conexión con el servidor. Espera unos segundos e intenta de nuevo.')
       setPin('')
       setIsSubmitting(false)
     }
   }
 
-  const handleSelectSpecialistProfile = (member) => {
+  const handleSelectSpecialistProfile = async (member) => {
     const targetId = String(member.id)
-    setCurrentSpecialistId(targetId)
-    setCurrentUserRole('SPECIALIST')
-    const token = pendingAuthToken || ('local-spec-token-' + Date.now())
+    if (!pendingAuthToken) {
+      setErrorMsg('Sesión inválida. Ingresa nuevamente el PIN.')
+      setPendingSpecialistSelect(false)
+      return
+    }
+    setIsSubmitting(true)
     try {
-      sessionStorage.setItem('spa_admin_token', token)
-      sessionStorage.setItem('spa_admin_authed', 'true')
-      sessionStorage.setItem('spa_admin_role', 'SPECIALIST')
-      sessionStorage.setItem('spa_specialist_id', targetId)
-      localStorage.setItem('spa_admin_token', token)
-      localStorage.setItem('spa_admin_authed', 'true')
-      localStorage.setItem('spa_admin_current_role', 'SPECIALIST')
-      localStorage.setItem('spa_admin_current_specialist_id', targetId)
-    } catch (e) {}
-    setIsAuthenticated(true)
-    setPendingSpecialistSelect(false)
-    if (refreshData) setTimeout(() => refreshData(), 50)
+      const bound = await api.bindSpecialistSession(targetId, pendingAuthToken)
+      const token = bound.accessToken
+      setCurrentSpecialistId(targetId)
+      setCurrentUserRole('SPECIALIST')
+      try {
+        sessionStorage.setItem('spa_admin_token', token)
+        sessionStorage.setItem('spa_admin_authed', 'true')
+        sessionStorage.setItem('spa_admin_role', 'SPECIALIST')
+        sessionStorage.setItem('spa_specialist_id', targetId)
+        localStorage.setItem('spa_admin_token', token)
+        localStorage.setItem('spa_admin_authed', 'true')
+        localStorage.setItem('spa_admin_current_role', 'SPECIALIST')
+        localStorage.setItem('spa_admin_current_specialist_id', targetId)
+      } catch {}
+      setIsAuthenticated(true)
+      setPendingSpecialistSelect(false)
+      if (refreshData) setTimeout(() => refreshData(), 50)
+    } catch (err) {
+      setErrorMsg(err.message || 'No se pudo vincular tu perfil de especialista en el servidor.')
+      setPendingSpecialistSelect(false)
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   const handlePresetSelect = (roleKey) => {
