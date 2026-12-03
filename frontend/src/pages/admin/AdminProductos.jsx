@@ -7,6 +7,7 @@ import { exportProductsInventory } from '../../utils/exportUtils'
 import { normalizeProductImageUrl } from '../../utils/productMediaUtils'
 import ImageUploader from '../../components/admin/ImageUploader'
 import BulkProductUploaderModal from '../../components/admin/BulkProductUploaderModal'
+import ResilientImage from '../../components/ui/ResilientImage'
 import styles from './AdminProductos.module.css'
 
 const BULK_CATEGORIES = [
@@ -29,7 +30,7 @@ export default function AdminProductos() {
 
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
-  const [visibleLimit, setVisibleLimit] = useState(48)
+  const [visibleLimit, setVisibleLimit] = useState(24)
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false)
   const [productActive, setProductActive] = useState(true)
 
@@ -260,7 +261,7 @@ export default function AdminProductos() {
               type="text"
               placeholder="Buscar producto o línea..."
               value={searchTerm}
-              onChange={e => { setSearchTerm(e.target.value); setVisibleLimit(48) }}
+              onChange={e => { setSearchTerm(e.target.value); setVisibleLimit(24) }}
             />
           </div>
 
@@ -268,7 +269,7 @@ export default function AdminProductos() {
             <Filter size={16} className={styles.filterIcon} />
             <select
               value={selectedCategory}
-              onChange={e => { setSelectedCategory(e.target.value); setVisibleLimit(48) }}
+              onChange={e => { setSelectedCategory(e.target.value); setVisibleLimit(24) }}
             >
               <option value="all">Todas las Categorías</option>
               <option value="drafts">Solo Borradores / Ocultos ({draftsCount})</option>
@@ -325,12 +326,10 @@ export default function AdminProductos() {
             return (
               <div key={prod.id} className={`${styles.productCard} ${!isAvailable ? styles.disabledCard : ''}`}>
                 <div className={styles.imageHeader}>
-                  <img
+                  <ResilientImage
                     src={prod.image}
                     alt={prod.name}
                     className={styles.productImg}
-                    loading="lazy"
-                    decoding="async"
                   />
                   
                   <div className={styles.badgeTopLeft}>
@@ -434,9 +433,9 @@ export default function AdminProductos() {
           <button
             type="button"
             className={styles.bulkBtn}
-            onClick={() => setVisibleLimit(prev => prev + 48)}
+            onClick={() => setVisibleLimit(prev => prev + 24)}
           >
-            Cargar 48 más
+            Cargar 24 más
           </button>
           <button
             type="button"

@@ -1,21 +1,23 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
+import { RefreshCw } from 'lucide-react'
+import { useResilientImgSrc } from '../../utils/imgbbLoader'
 import styles from './ProgressiveImage.module.css'
+import resilientStyles from './ResilientImage.module.css'
 
 const ProgressiveImage = ({ src, placeholderSrc, alt, className = '' }) => {
+  const wrapperRef = useRef(null)
   const [isLoaded, setIsLoaded] = useState(false)
+  const { src: resolvedSrc, status, retry } = useResilientImgSrc(src, {
+    targetRef: wrapperRef,
+  })
 
   useEffect(() => {
-    // Reset state if src changes
     setIsLoaded(false)
-  }, [src])
+  }, [src, resolvedSrc])
 
   return (
-    <div className={`${styles.wrapper} ${className}`}>
-      {/* 
-        TINY BLURRED PLACEHOLDER
-        Always rendered first, blurred heavily, loads instantly.
-      */}
-      {placeholderSrc && (
+    <div ref={wrapperRef} className={`${styles.wrapper} ${className}`}>
+      {placeholderSrc && placeholderSrc !== src && (
         <img
           src={placeholderSrc}
           alt={alt || ''}
@@ -24,18 +26,30 @@ const ProgressiveImage = ({ src, placeholderSrc, alt, className = '' }) => {
         />
       )}
 
-      {/* 
-        FULL HD IMAGE
-        Loaded in background. Opacity 0 until onLoad fires.
-      */}
-      <img
-        src={src}
-        alt={alt || ''}
-        className={`${styles.hdImage} ${isLoaded ? styles.loaded : ''}`}
-        onLoad={() => setIsLoaded(true)}
-        loading="lazy"
-        decoding="async"
-      />
+      {status === 'ready' && resolvedSrc ? (
+        <img
+          src={resolvedSrc}
+          alt={alt || ''}
+          className={`${styles.hdImage} ${isLoaded ? styles.loaded : ''}`}
+          onLoad={() => setIsLoaded(true)}
+          decoding="async"
+        />
+      ) : status === 'error' ? (
+        <div className={resilientStyles.errorBox}>
+          <span>Error al cargar imagen</span>
+          <button
+            type="button"
+            className={resilientStyles.retryBtn}
+            onClick={(e) => {
+              e.stopPropagation()
+              retry()
+            }}
+          >
+            <RefreshCw size={12} />
+            <span>Reintentar</span>
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }

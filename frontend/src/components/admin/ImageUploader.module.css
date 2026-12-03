@@ -127,12 +127,14 @@
   align-items: flex-end;
   justify-content: flex-end;
   padding: 12px;
+  pointer-events: none;
 }
 
 .previewActions {
   display: flex;
   align-items: center;
   gap: 8px;
+  pointer-events: auto;
 }
 
 .changeBtn {

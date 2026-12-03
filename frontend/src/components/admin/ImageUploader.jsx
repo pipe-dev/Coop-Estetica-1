@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react'
 import { UploadCloud, Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import { uploadToImgBB } from '../../services/imgbbService'
+import ResilientImage from '../ui/ResilientImage'
 import styles from './ImageUploader.module.css'
 
 export default function ImageUploader({ value, onChange, label = 'Foto del Servicio o Producto' }) {
@@ -48,7 +49,7 @@ export default function ImageUploader({ value, onChange, label = 'Foto del Servi
 
       {value ? (
         <div className={styles.previewCard}>
-          <img src={value} alt="Preview" className={styles.previewImage} />
+          <ResilientImage src={value} alt="Preview" className={styles.previewImage} eager />
           
           <div className={styles.previewOverlay}>
             <div className={styles.previewActions}>
