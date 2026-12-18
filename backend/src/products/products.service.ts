@@ -178,13 +178,8 @@ export class ProductsService {
       };
     });
 
-    const created = await this.runTransaction(async (tx) => {
-      const rows = [];
-      for (const row of prepared) {
-        rows.push(await tx.product.create({ data: row }));
-      }
-      return rows;
-    });
+    // Una sola consulta (atómica por naturaleza) en vez de 60 inserts en serie
+    const created = await this.prisma.product.createManyAndReturn({ data: prepared });
 
     this.invalidateCache();
     return { createdCount: created.length, products: created };

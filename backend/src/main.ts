@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { json, urlencoded } from 'express';
 import * as compression from 'compression';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 
@@ -15,17 +16,12 @@ async function bootstrap() {
   app.use(json({ limit: '2mb' }));
   app.use(urlencoded({ extended: true, limit: '2mb' }));
 
-  // Security & Hardening: Cabeceras de protección HTTP (OWASP A05)
-  app.use((req, res, next) => {
-    res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-XSS-Protection', '1; mode=block');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; object-src 'none';");
-    next();
-  });
+  // Render va detrás de un proxy: sin esto todos los usuarios comparten la misma IP (y el rate limit)
+  app.getHttpAdapter().getInstance().set('trust proxy', 1);
+
+  // Cabeceras de seguridad estándar (OWASP A05)
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  app.enableShutdownHooks();
 
   // S.H.I.E.L.D. Pillar 2: CORS & Origin Hardening
   const envCors = (process.env.CORS_ORIGINS || process.env.FRONTEND_URL || '')
@@ -40,21 +36,15 @@ async function bootstrap() {
     'http://localhost:4000',
   ];
 
-  const allowedOrigins = [...envCors, ...localOrigins];
-  const isWildcardAllowed = envCors.includes('*');
+  // Lista exacta: solo los orígenes de CORS_ORIGINS (+ localhost). Sin comodines.
+  const allowedOrigins = new Set([...envCors, ...localOrigins]);
 
   app.enableCors({
     origin: (origin, callback) => {
-      if (
-        !origin ||
-        isWildcardAllowed ||
-        origin.endsWith('.vercel.app') ||
-        origin.endsWith('.onrender.com') ||
-        allowedOrigins.some((allowed) => origin === allowed || origin.startsWith(allowed) || allowed.startsWith(origin))
-      ) {
+      if (!origin || allowedOrigins.has(origin)) {
         callback(null, true);
       } else {
-        callback(new Error('Acceso bloqueado por política de seguridad CORS (S.H.I.E.L.D.)'));
+        callback(null, false);
       }
     },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
