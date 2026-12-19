@@ -219,6 +219,23 @@ export function AdminProvider({ children }) {
 
   const lastRefreshAtRef = useRef(0)
   const [backendWaking, setBackendWaking] = useState(false)
+  // Guardia contra doble envío en operaciones de dinero (clave -> timestamp de última ejecución)
+  const moneyGuardRef = useRef({})
+  const MONEY_GUARD_MS = 1500
+
+  const withMoneyGuard = async (key, fn) => {
+    const now = Date.now()
+    const last = moneyGuardRef.current[key] || 0
+    if (now - last < MONEY_GUARD_MS) {
+      throw new Error('Operación en curso. Espera un momento antes de repetirla.')
+    }
+    moneyGuardRef.current[key] = now
+    try {
+      return await fn()
+    } finally {
+      moneyGuardRef.current[key] = 0
+    }
+  }
 
   // Sincronización Viva con PostgreSQL en Supabase
   const refreshData = async () => {
@@ -645,21 +662,24 @@ export function AdminProvider({ children }) {
   }
 
   const closeCashSession = async ({ actualCash, notes }) => {
-    if (!activeCashSession) throw new Error('No hay sesión de caja abierta.')
-    const realCash = parseFloat(actualCash) || 0
-    const saved = await api.closeCashSession({ actualCash: realCash, closingNotes: notes || '' })
-    setCashSessions(prev => prev.map(s => s.id === activeCashSession.id ? { ...s, ...saved } : s))
-    refreshData()
-    return saved
+    return withMoneyGuard('close-cash', async () => {
+      if (!activeCashSession) throw new Error('No hay sesión de caja abierta.')
+      const realCash = parseFloat(actualCash) || 0
+      const saved = await api.closeCashSession({ actualCash: realCash, closingNotes: notes || '' })
+      setCashSessions(prev => prev.map(s => s.id === activeCashSession.id ? { ...s, ...saved } : s))
+      refreshData()
+      return saved
+    })
   }
 
   const reconcileCashSession = async ({ sessionId, resolutionType, amount, reason, resolvedBy }) => {
-    const savedSession = await api.reconcileCashSession(sessionId, {
-      resolutionType,
-      amount: parseFloat(amount) || 0,
-      reason,
-      resolvedBy
-    })
+    return withMoneyGuard(`reconcile-${sessionId}`, async () => {
+      const savedSession = await api.reconcileCashSession(sessionId, {
+        resolutionType,
+        amount: parseFloat(amount) || 0,
+        reason,
+        resolvedBy
+      })
     const nowStr = getLocalDateTimeString()
     const recId = savedSession?.reconciliationId || `rec-${Date.now()}`
     setReconciliations(prev => [{
@@ -679,15 +699,17 @@ export function AdminProvider({ children }) {
   }
 
   const settlePayroll = async (payload) => {
-    const res = await api.settlePayroll(payload)
-    if (res?.payrollRecord?.id) {
-      setPayrollRecords(prev => [res.payrollRecord, ...prev])
-    }
-    if (res?.transaction?.id) {
-      setTransactions(prev => [res.transaction, ...prev])
-    }
-    await refreshData()
-    return res
+    return withMoneyGuard(`payroll-${payload?.specialistId}`, async () => {
+      const res = await api.settlePayroll(payload)
+      if (res?.payrollRecord?.id) {
+        setPayrollRecords(prev => [res.payrollRecord, ...prev])
+      }
+      if (res?.transaction?.id) {
+        setTransactions(prev => [res.transaction, ...prev])
+      }
+      await refreshData()
+      return res
+    })
   }
 
   // ----------------------------------------------------
@@ -808,14 +830,16 @@ export function AdminProvider({ children }) {
   }
 
   const addTransaction = async (tx, { skipApi = false } = {}) => {
-    if (skipApi) {
-      setTransactions(prev => [{ paymentMethod: 'Efectivo', ...tx }, ...prev])
-      return tx
-    }
-    const saved = await api.createCashTransaction(tx)
-    setTransactions(prev => [{ paymentMethod: 'Efectivo', ...(saved || tx) }, ...prev])
-    api.getCashSummary().then(sum => { if (sum?.today) setCashSummary(sum) }).catch(() => {})
-    return saved
+    return withMoneyGuard(`add-tx-${tx.category}-${tx.description || ''}`, async () => {
+      if (skipApi) {
+        setTransactions(prev => [{ paymentMethod: 'Efectivo', ...tx }, ...prev])
+        return tx
+      }
+      const saved = await api.createCashTransaction(tx)
+      setTransactions(prev => [{ paymentMethod: 'Efectivo', ...(saved || tx) }, ...prev])
+      api.getCashSummary().then(sum => { if (sum?.today) setCashSummary(sum) }).catch(() => {})
+      return saved
+    })
   }
 
   const addNotification = async (notif) => {
