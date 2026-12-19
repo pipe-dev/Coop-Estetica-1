@@ -196,6 +196,14 @@ export const api = {
     }
   },
 
+  async setPersonalPin(teamMemberId, newPin) {
+    const res = await authFetch(`${API_BASE_URL}/auth/personal-pin`, {
+      method: 'POST',
+      body: JSON.stringify({ teamMemberId, newPin }),
+    })
+    return parseApiJsonOrThrow(res, 'Error al establecer el PIN personal')
+  },
+
   async bindSpecialistSession(teamMemberId, baseToken) {
     const res = await fetch(`${API_BASE_URL}/auth/specialist-session`, {
       method: 'POST',

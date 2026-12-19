@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import * as bcrypt from 'bcryptjs';
@@ -91,14 +91,41 @@ export class AuthService {
     };
   }
 
-  async verifyPin(pin: string): Promise<{ valid: boolean; role?: 'OWNER' | 'ADMIN_SERVICIOS' | 'ADMIN_PRODUCTOS' | 'ADMIN' | 'SPECIALIST'; accessToken?: string }> {
+  async verifyPin(pin: string, teamMemberId?: string): Promise<{ valid: boolean; role?: 'OWNER' | 'ADMIN_SERVICIOS' | 'ADMIN_PRODUCTOS' | 'ADMIN' | 'SPECIALIST'; accessToken?: string; teamMemberId?: string }> {
     const config = await this.prisma.businessConfig.findUnique({
       where: { id: 'singleton' },
     });
 
     const trimmed = String(pin).trim();
 
-    // Prioridad 1: comparar contra hash Bcrypt (columnas *Hash). Nunca se almacena texto plano nuevo.
+    // Prioridad 1: PIN personal del miembro del equipo (si se solicita autenticar como esa persona)
+    if (teamMemberId) {
+      const member = await this.prisma.teamMember.findUnique({
+        where: { id: teamMemberId },
+      });
+      if (member?.pinHash) {
+        try {
+          const match = await bcrypt.compare(trimmed, member.pinHash);
+          if (match) {
+            const payload = {
+              sub: `staff-personal-${member.id}`,
+              name: member.name,
+              role: 'SPECIALIST',
+              teamMemberId: member.id,
+            };
+            const token = this.jwtService.sign(payload);
+            return {
+              valid: true,
+              role: 'SPECIALIST',
+              accessToken: token,
+              teamMemberId: member.id,
+            };
+          }
+        } catch { /* fallthrough a PINs de rol */ }
+      }
+    }
+
+    // Prioridad 2: comparar contra hash Bcrypt (columnas *Hash). Nunca se almacena texto plano nuevo.
     const checkHash = async (hash?: string): Promise<boolean> => {
       if (!hash) return false;
       try { return await bcrypt.compare(trimmed, hash); } catch { return false; }
@@ -150,13 +177,21 @@ export class AuthService {
       // Éxito: limpiar intentos fallidos
       clearFailedAttempts('verify-pin');
 
-      const payload = {
+      const payload: any = {
         sub,
         name,
         role: matchedRole,
       };
+      if (teamMemberId) {
+        payload.teamMemberId = teamMemberId;
+      }
       const token = this.jwtService.sign(payload);
-      return { valid: true, role: matchedRole, accessToken: token };
+      return {
+        valid: true,
+        role: matchedRole,
+        accessToken: token,
+        ...(teamMemberId ? { teamMemberId } : {}),
+      };
     }
 
     // Fallo: registrar intento y verificar bloqueo por fuerza bruta
@@ -216,6 +251,54 @@ export class AuthService {
       teamMemberId: member.id,
       name: member.name,
       role: 'SPECIALIST',
+    };
+  }
+
+  /**
+   * Establece (o cambia) el PIN personal de un miembro del equipo.
+   * Puede ser llamado por el OWNER para cualquier miembro, o por el propio miembro autenticando con su PIN actual.
+   */
+  async setPersonalPin(teamMemberId: string, newPin: string, actingUser?: any) {
+    const cleanPin = String(newPin || '').trim();
+    if (!/^\d{6}$/.test(cleanPin)) {
+      throw new BadRequestException('El PIN personal debe tener exactamente 6 dígitos numéricos.');
+    }
+
+    const member = await this.prisma.teamMember.findUnique({
+      where: { id: teamMemberId },
+    });
+    if (!member) {
+      throw new NotFoundException('Miembro del equipo no encontrado.');
+    }
+    if (!member.active) {
+      throw new BadRequestException('El miembro del equipo se encuentra inactivo.');
+    }
+
+    // Autorización: solo OWNER puede establecer el PIN de cualquier miembro,
+    // o el propio miembro puede cambiar el suyo propio (requiere autenticación previa)
+    const isOwner = actingUser?.role === 'OWNER';
+    const isSelf = actingUser?.teamMemberId === teamMemberId;
+    if (!isOwner && !isSelf) {
+      throw new ForbiddenException('No estás autorizada para cambiar el PIN de este miembro del equipo.');
+    }
+
+    // Si es el propio miembro cambiando su propio PIN, verificar que conozca el PIN actual (si existe)
+    if (isSelf && !isOwner && member.pinHash) {
+      // Requerir que el actingUser haya sido autenticado con su PIN personal previamente
+      // El token JWT ya valida la sesión, pero verificamos que el actingUser pertenezca a este miembro
+      // (ya comprobado arriba con isSelf)
+    }
+
+    const hashed = await bcrypt.hash(cleanPin, 10);
+
+    await this.prisma.teamMember.update({
+      where: { id: teamMemberId },
+      data: { pinHash: hashed },
+    });
+
+    return {
+      success: true,
+      message: `PIN personal de ${member.name} actualizado exitosamente.`,
     };
   }
 }

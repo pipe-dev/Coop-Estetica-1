@@ -1,4 +1,4 @@
-import { Controller, Post, Body, UseGuards, Get, Request, ForbiddenException } from '@nestjs/common';
+import { Controller, Post, Body, UseGuards, Get, Request, ForbiddenException, Headers } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -29,6 +29,17 @@ export class AuthController {
       throw new ForbiddenException('Acceso denegado: Solo la Propietaria (CEO) puede modificar el PIN maestro.');
     }
     return this.authService.updateMasterPin(body.currentPin, body.newPin);
+  }
+
+  // Establecer/cambiar PIN personal de un miembro del equipo (especialista)
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ short: { limit: 10, ttl: 60000 }, medium: { limit: 30, ttl: 300000 } })
+  @Post('personal-pin')
+  async setPersonalPin(
+    @Body() body: { teamMemberId: string; newPin: string },
+    @Request() req: any,
+  ) {
+    return this.authService.setPersonalPin(body.teamMemberId, body.newPin, req.user);
   }
 
   @UseGuards(JwtAuthGuard)

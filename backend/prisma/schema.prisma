@@ -91,6 +91,7 @@ model TeamMember {
   user           User?
   appointments   Appointment[]
   payrollRecords PayrollRecord[]
+  pinHash        String?   // PIN personal de la especialista (hash Bcrypt). Solo para acceso propio.
 
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
