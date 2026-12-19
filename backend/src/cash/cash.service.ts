@@ -88,7 +88,7 @@ export class CashService {
     });
   }
 
-  async openSession(data: { responsibleId: string; responsibleName: string; initialBase: number; notes?: string }) {
+  async openSession(data: { responsibleId: string; responsibleName: string; initialBase: number; notes?: string }, user?: any) {
     const initialBase = this.assertAmount(data.initialBase ?? 0, {
       allowZero: true,
       label: 'La base inicial de caja',
@@ -100,7 +100,7 @@ export class CashService {
         throw new BadRequestException('Ya existe un turno de caja abierto en el sistema.');
       }
 
-      return tx.cashSession.create({
+      const session = await tx.cashSession.create({
         data: {
           responsibleId: sanitizeString(data.responsibleId || '1', 80),
           responsibleName: sanitizeString(data.responsibleName || 'Administración', 100),
@@ -109,13 +109,32 @@ export class CashService {
           status: 'Abierta',
         },
       });
+
+      if (typeof tx.securityAuditLog?.create === 'function') {
+        await tx.securityAuditLog.create({
+          data: {
+            userId: user?.id || null,
+            userRole: user?.role || null,
+            action: 'CASH_SESSION_OPENED',
+            details: JSON.stringify({
+              sessionId: session.id,
+              responsibleName: session.responsibleName,
+              initialBase,
+              openedBy: user?.name || data.responsibleName || 'Administración',
+            }),
+            ipAddress: undefined,
+          },
+        });
+      }
+
+      return session;
     });
   }
 
   // ----------------------------------------------------
   // ARQUEO CIEGO: Cierre de Turno
   // ----------------------------------------------------
-  async closeSession(data: { actualCash: number; closingNotes?: string; notes?: string }) {
+  async closeSession(data: { actualCash: number; closingNotes?: string; notes?: string }, user?: any) {
     const realCash = this.assertAmount(data.actualCash, {
       allowZero: true,
       label: 'El conteo físico de efectivo',
@@ -143,7 +162,7 @@ export class CashService {
       const difference = realCash - expectedCash;
       const isPerfect = difference === 0;
 
-      return tx.cashSession.update({
+      const updated = await tx.cashSession.update({
         where: { id: active.id },
         data: {
           expectedCash,
@@ -156,10 +175,34 @@ export class CashService {
           closedAt: new Date(),
         },
       });
+
+      if (typeof tx.securityAuditLog?.create === 'function') {
+        await tx.securityAuditLog.create({
+          data: {
+            userId: user?.id || null,
+            userRole: user?.role || null,
+            action: 'CASH_SESSION_CLOSED',
+            details: JSON.stringify({
+              sessionId: active.id,
+              responsibleName: active.responsibleName,
+              initialBase: active.initialBase,
+              expectedCash,
+              actualCash: realCash,
+              difference,
+              isPerfect,
+              closedBy: user?.name || 'Administración',
+              closingNotes: cleanNotes,
+            }),
+            ipAddress: undefined,
+          },
+        });
+      }
+
+      return updated;
     });
   }
 
-  async reconcileSession(id: string, data: { resolutionType: string; amount: number; reason: string; resolvedBy: string }) {
+  async reconcileSession(id: string, data: { resolutionType: string; amount: number; reason: string; resolvedBy: string }, user?: any) {
     const amount = this.assertAmount(data.amount ?? 0, {
       allowZero: true,
       label: 'El monto de ajuste',
@@ -196,7 +239,7 @@ export class CashService {
         });
       }
 
-      return tx.cashSession.update({
+      const updated = await tx.cashSession.update({
         where: { id },
         data: {
           isReconciled: true,
@@ -204,6 +247,27 @@ export class CashService {
           reconciliationStatus: 'Reconciliada & Cuadrada',
         },
       });
+
+      if (typeof tx.securityAuditLog?.create === 'function') {
+        await tx.securityAuditLog.create({
+          data: {
+            userId: user?.id || null,
+            userRole: user?.role || null,
+            action: 'CASH_RECONCILIATION',
+            details: JSON.stringify({
+              sessionId: session.id,
+              reconciliationId: recId,
+              resolutionType,
+              amount,
+              reason,
+              resolvedBy: data.resolvedBy || user?.name || 'Propietaria',
+            }),
+            ipAddress: undefined,
+          },
+        });
+      }
+
+      return updated;
     });
   }
 
@@ -229,7 +293,7 @@ export class CashService {
     serviceCategoryId?: string;
     serviceCategoryName?: string;
     date?: string;
-  }) {
+  }, user?: any) {
     const cleanType = data.type === 'Egreso' ? 'Egreso' : data.type === 'Ingreso' ? 'Ingreso' : '';
     if (!cleanType) {
       throw new BadRequestException('Tipo de transacción inválido (debe ser Ingreso o Egreso).');
@@ -250,7 +314,7 @@ export class CashService {
       throw new BadRequestException('La fecha proporcionada para la transacción no es válida.');
     }
 
-    return this.prisma.transaction.create({
+    const created = await this.prisma.transaction.create({
       data: {
         sessionId: active?.id || null,
         type: cleanType,
@@ -265,6 +329,28 @@ export class CashService {
         ...(parsedDate ? { date: parsedDate } : {}),
       },
     });
+
+    if (typeof this.prisma.securityAuditLog?.create === 'function') {
+      await this.prisma.securityAuditLog.create({
+        data: {
+          userId: user?.id || null,
+          userRole: user?.role || null,
+          action: 'CASH_TRANSACTION_CREATED',
+          details: JSON.stringify({
+            transactionId: created.id,
+            type: cleanType,
+            amount,
+            category: data.category || 'Servicios',
+            description,
+            paymentMethod: data.paymentMethod || 'Efectivo',
+            createdBy: user?.name || 'Sistema',
+          }),
+          ipAddress: undefined,
+        },
+      });
+    }
+
+    return created;
   }
 
   // ----------------------------------------------------
@@ -809,8 +895,8 @@ export class CashService {
     serviceCategoryId?: string;
     serviceCategoryName?: string;
     date?: string;
-  }) {
-    return this.createTransaction({
+  }, user?: any) {
+    const created = await this.createTransaction({
       type: 'Egreso',
       amount: data.amount,
       description: data.description,
@@ -820,6 +906,27 @@ export class CashService {
       serviceCategoryName: data.serviceCategoryName,
       date: data.date,
     });
+
+    if (typeof this.prisma.securityAuditLog?.create === 'function') {
+      await this.prisma.securityAuditLog.create({
+        data: {
+          userId: user?.id || null,
+          userRole: user?.role || null,
+          action: 'CASH_EXPENSE_CREATED',
+          details: JSON.stringify({
+            transactionId: created.id,
+            amount: data.amount,
+            category: data.category || 'Gastos Operativos',
+            description: data.description,
+            paymentMethod: data.paymentMethod || 'Efectivo',
+            createdBy: user?.name || 'Sistema',
+          }),
+          ipAddress: undefined,
+        },
+      });
+    }
+
+    return created;
   }
 
   async createAdvance(data: {
@@ -829,11 +936,11 @@ export class CashService {
     paymentMethod?: string;
     notes?: string;
     date?: string;
-  }) {
+  }, user?: any) {
     const desc = data.notes
       ? `Anticipo a ${data.specialistName}: ${data.notes}`
       : `Anticipo de caja a ${data.specialistName}`;
-    return this.createTransaction({
+    const created = await this.createTransaction({
       type: 'Egreso',
       amount: data.amount,
       description: desc,
@@ -843,6 +950,28 @@ export class CashService {
       specialistName: data.specialistName,
       date: data.date,
     });
+
+    if (typeof this.prisma.securityAuditLog?.create === 'function') {
+      await this.prisma.securityAuditLog.create({
+        data: {
+          userId: user?.id || null,
+          userRole: user?.role || null,
+          action: 'CASH_ADVANCE_CREATED',
+          details: JSON.stringify({
+            transactionId: created.id,
+            specialistId: data.specialistId,
+            specialistName: data.specialistName,
+            amount: data.amount,
+            category: 'Anticipo Especialista',
+            notes: data.notes || '',
+            createdBy: user?.name || 'Sistema',
+          }),
+          ipAddress: undefined,
+        },
+      });
+    }
+
+    return created;
   }
 
   async getPayrollRecords(specialistId?: string) {
@@ -860,7 +989,7 @@ export class CashService {
     paymentMethod?: string;
     authorizedBy?: string;
     notes?: string;
-  }) {
+  }, user?: any) {
     if (!data.specialistId) {
       throw new BadRequestException('Debes indicar la especialista a liquidar.');
     }
@@ -938,7 +1067,7 @@ export class CashService {
           netCommissionTotal,
           paymentMethod,
           status: 'Pagado',
-          authorizedBy: sanitizeString(data.authorizedBy || 'Catheryne Ríos (Propietaria)', 100),
+          authorizedBy: sanitizeString(data.authorizedBy || user?.name || 'Catheryne Ríos (Propietaria)', 100),
         },
       });
 
@@ -963,6 +1092,31 @@ export class CashService {
               250,
             ),
             date: new Date(),
+          },
+        });
+      }
+
+      if (typeof tx.securityAuditLog?.create === 'function') {
+        await tx.securityAuditLog.create({
+          data: {
+            userId: user?.id || null,
+            userRole: user?.role || null,
+            action: 'PAYROLL_SETTLED',
+            details: JSON.stringify({
+              payrollRecordId: payrollRecord.id,
+              specialistId: specialist.id,
+              specialistName: specialist.name,
+              grossRevenue,
+              commissionEarned,
+              advancesDeducted,
+              netCommissionTotal,
+              paymentMethod,
+              periodStart: startDt,
+              periodEnd: endDt,
+              authorizedBy: payrollRecord.authorizedBy,
+              settledBy: user?.name || 'Propietaria',
+            }),
+            ipAddress: undefined,
           },
         });
       }

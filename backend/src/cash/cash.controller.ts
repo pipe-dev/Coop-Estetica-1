@@ -32,13 +32,13 @@ export class CashController {
       ...body,
       responsibleId: body.responsibleId || req.user?.id || '1',
       responsibleName: body.responsibleName || req.user?.name || 'Catheryne Ríos',
-    });
+    }, req.user);
   }
 
   @Post('close')
   async closeSession(@Body() body: any, @Request() req: any) {
     this.ensureFinancialAccess(req);
-    return this.cashService.closeSession(body);
+    return this.cashService.closeSession(body, req.user);
   }
 
   @Post('reconcile/:id')
@@ -49,7 +49,7 @@ export class CashController {
     return this.cashService.reconcileSession(id, {
       ...body,
       resolvedBy: body.resolvedBy || req.user?.name || 'Catheryne Ríos (Propietaria)',
-    });
+    }, req.user);
   }
 
   @Get('transactions')
@@ -76,13 +76,13 @@ export class CashController {
     return this.cashService.settlePayroll({
       ...body,
       authorizedBy: body.authorizedBy || req.user?.name || 'Catheryne Ríos (Propietaria)',
-    });
+    }, req.user);
   }
 
   @Post('transactions')
   async createTransaction(@Body() body: any, @Request() req: any) {
     this.ensureFinancialAccess(req);
-    return this.cashService.createTransaction(body);
+    return this.cashService.createTransaction(body, req.user);
   }
 
   // ----------------------------------------------------
@@ -120,12 +120,12 @@ export class CashController {
   @Post('expenses')
   async createExpense(@Body() body: any, @Request() req: any) {
     this.ensureFinancialAccess(req);
-    return this.cashService.createExpense(body);
+    return this.cashService.createExpense(body, req.user);
   }
 
   @Post('advances')
   async createAdvance(@Body() body: any, @Request() req: any) {
     this.ensureFinancialAccess(req);
-    return this.cashService.createAdvance(body);
+    return this.cashService.createAdvance(body, req.user);
   }
 }

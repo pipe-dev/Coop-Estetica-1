@@ -3,6 +3,43 @@ import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import * as bcrypt from 'bcryptjs';
 
+// ----------------------------------------------------
+// Protección contra fuerza bruta en verify-pin
+// Rastrea intentos fallidos en memoria (una instancia de Render).
+// ----------------------------------------------------
+const PIN_FAILED_ATTEMPTS = new Map<string, { count: number; lockedUntil: number }>();
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_MS = 30 * 60 * 1000; // 30 minutos de bloqueo
+const WINDOW_MS = 15 * 60 * 1000;  // ventana de 15 minutos para contar intentos
+
+function registerFailedAttempt(identifier: string): { locked: boolean; remainingMs: number } {
+  const now = Date.now();
+  const entry = PIN_FAILED_ATTEMPTS.get(identifier);
+  if (!entry || now > entry.lockedUntil) {
+    PIN_FAILED_ATTEMPTS.set(identifier, { count: 1, lockedUntil: 0 });
+    return { locked: false, remainingMs: 0 };
+  }
+  if (now < entry.lockedUntil) {
+    return { locked: true, remainingMs: entry.lockedUntil - now };
+  }
+  // Ventana expirada, reiniciar contador
+  if (now - entry.lockedUntil > WINDOW_MS || entry.lockedUntil === 0) {
+    PIN_FAILED_ATTEMPTS.set(identifier, { count: 1, lockedUntil: 0 });
+    return { locked: false, remainingMs: 0 };
+  }
+  const nextCount = entry.count + 1;
+  let lockedUntil = 0;
+  if (nextCount >= MAX_FAILED_ATTEMPTS) {
+    lockedUntil = now + LOCKOUT_MS;
+  }
+  PIN_FAILED_ATTEMPTS.set(identifier, { count: nextCount, lockedUntil });
+  return { locked: false, remainingMs: 0 };
+}
+
+function clearFailedAttempts(identifier: string) {
+  PIN_FAILED_ATTEMPTS.delete(identifier);
+}
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -110,6 +147,9 @@ export class AuthService {
     }
 
     if (matchedRole) {
+      // Éxito: limpiar intentos fallidos
+      clearFailedAttempts('verify-pin');
+
       const payload = {
         sub,
         name,
@@ -117,6 +157,13 @@ export class AuthService {
       };
       const token = this.jwtService.sign(payload);
       return { valid: true, role: matchedRole, accessToken: token };
+    }
+
+    // Fallo: registrar intento y verificar bloqueo por fuerza bruta
+    const { locked, remainingMs } = registerFailedAttempt('verify-pin');
+    if (locked) {
+      const minutes = Math.ceil(remainingMs / 60000);
+      throw new UnauthorizedException(`Demasiados intentos fallidos de PIN. Cuenta bloqueada por ${minutes} minutos.`);
     }
 
     return { valid: false };

@@ -33,8 +33,9 @@ export class TelemetryController {
 
   /**
    * Endpoint de ingesta de eventos (utilizado por el cliente React o servicios internos)
-   * S.H.I.E.L.D. Pillar 5 & 13: Limitado a 30 eventos/min para evitar DoS y saturación de base de datos
+   * S.H.I.E.L.D. Pillar 5 & 13: Requiere autenticación y limitado a 30 eventos/min para evitar DoS
    */
+  @UseGuards(JwtAuthGuard)
   @Throttle({ short: { limit: 30, ttl: 60000 }, medium: { limit: 100, ttl: 300000 } })
   @Post()
   @HttpCode(HttpStatus.OK)

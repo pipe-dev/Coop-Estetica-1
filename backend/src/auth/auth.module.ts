@@ -11,7 +11,7 @@ import { getJwtSecret } from './jwt-secret';
     PassportModule,
     JwtModule.register({
       secret: getJwtSecret(),
-      signOptions: { expiresIn: '7d' },
+      signOptions: { expiresIn: '8h' },
     }),
   ],
   controllers: [AuthController],
