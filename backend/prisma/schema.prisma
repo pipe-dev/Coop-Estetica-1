@@ -33,7 +33,6 @@ model User {
   teamMemberId String?     @unique
   teamMember   TeamMember? @relation(fields: [teamMemberId], references: [id])
 
-  auditLogs    SecurityAuditLog[]
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 }
@@ -256,6 +255,10 @@ model Transaction {
   sessionId     String?
   session       CashSession? @relation(fields: [sessionId], references: [id])
   appointmentId String?      @unique // Evita doble cobro de la misma cita en PostgreSQL
+  // Contra-asiento: cobro que este movimiento anula. Único: un cobro solo se anula una vez.
+  reversalOfId  String?      @unique
+  reversalOf    Transaction? @relation("ContraAsiento", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversedBy    Transaction? @relation("ContraAsiento")
   type          String       // Ingreso, Egreso
   amount        Int        // Monto en COP (entero)
   description   String
@@ -315,13 +318,15 @@ model Testimonial {
 // ----------------------------------------------------
 model SecurityAuditLog {
   id          String   @id @default(uuid())
-  userId      String?
-  user        User?    @relation(fields: [userId], references: [id])
+  userId      String?  // Id de la sesión (ej. admin-owner). No es llave foránea: quien entra con PIN no existe en User
+  userName    String?
   userRole    String?
   action      String   // Ej: CHANGE_PRICE, CHANGE_COMMISSION, CASH_RECONCILIATION, MASTER_PIN_VERIFY
   details     String   // JSON descriptivo con valor anterior y valor nuevo
   ipAddress   String?
   timestamp   DateTime @default(now())
+
+  @@index([timestamp])
 }
 
 // ----------------------------------------------------
