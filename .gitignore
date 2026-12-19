@@ -35,5 +35,9 @@ lerna-debug.log*
 *.sln
 *.sw?
 gitlog.txt
+
+# Notas privadas de cuentas y accesos (nunca subir)
+*.local.md
+CUENTAS_Y_ACCESOS*
 npm
 *.tsbuildinfo
