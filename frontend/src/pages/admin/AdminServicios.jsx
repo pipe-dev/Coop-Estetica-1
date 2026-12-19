@@ -22,6 +22,9 @@ import ImageUploader from '../../components/admin/ImageUploader'
 import styles from './AdminServicios.module.css'
 import { backdropClose } from '../../utils/backdropClose'
 
+const NEW_CATEGORY_VALUE = '__new__'
+const LAST_SERVICE_CATEGORY_KEY = 'spa_last_service_category'
+
 export default function AdminServicios() {
   const { 
     currentUserRole,
@@ -42,6 +45,7 @@ export default function AdminServicios() {
   const [showServiceModal, setShowServiceModal] = useState(false)
   const [editingService, setEditingService] = useState(null)
   const [serviceCategoryId, setServiceCategoryId] = useState('')
+  const [newCategoryName, setNewCategoryName] = useState('')
   const [serviceName, setServiceName] = useState('')
   const [servicePrice, setServicePrice] = useState('')
   const [serviceSupplyCost, setServiceSupplyCost] = useState('')
@@ -70,7 +74,12 @@ export default function AdminServicios() {
   // ----------------------------------------------------
   const handleOpenAddService = () => {
     setEditingService(null)
-    setServiceCategoryId(serviceCategories[0]?.id || '')
+    // Por defecto, la última categoría usada (si aún existe); si no hay ninguna, se invita a crear una
+    let lastId = ''
+    try { lastId = localStorage.getItem(LAST_SERVICE_CATEGORY_KEY) || '' } catch { /* sin almacenamiento */ }
+    const defaultId = serviceCategories.some(c => c.id === lastId) ? lastId : (serviceCategories[0]?.id || NEW_CATEGORY_VALUE)
+    setServiceCategoryId(defaultId)
+    setNewCategoryName('')
     setServiceName('')
     setServicePrice('')
     setServiceSupplyCost('')
@@ -83,7 +92,8 @@ export default function AdminServicios() {
 
   const handleOpenEditService = (service, categoryId) => {
     setEditingService(service)
-    setServiceCategoryId(categoryId || serviceCategories[0]?.id || '')
+    setNewCategoryName('')
+    setServiceCategoryId(categoryId || serviceCategories[0]?.id || NEW_CATEGORY_VALUE)
     setServiceName(service.name || '')
     setServicePrice(formatCOPInput(service.price || ''))
     setServiceSupplyCost(formatCOPInput(service.supplyCost || ''))
@@ -99,6 +109,7 @@ export default function AdminServicios() {
     const numericPrice = parseCOPInput(servicePrice)
     const numericSupplyCost = parseCOPInput(serviceSupplyCost) || 0
     if (!serviceName || !numericPrice || !serviceCategoryId) return
+    if (serviceCategoryId === NEW_CATEGORY_VALUE && !newCategoryName.trim()) return
 
     const numericDuration = parseInt(String(serviceDuration).replace(/\D/g, ''), 10) || 60
 
@@ -113,11 +124,31 @@ export default function AdminServicios() {
     }
 
     try {
-      if (editingService) {
-        await updateService(editingService.id, payload)
-      } else {
-        await addService(serviceCategoryId, payload)
+      // Categoría nueva escrita desde el mismo formulario: se crea una vez y queda guardada para los siguientes servicios
+      let targetCategoryId = serviceCategoryId
+      if (serviceCategoryId === NEW_CATEGORY_VALUE) {
+        const typed = newCategoryName.trim().replace(/\s+/g, ' ')
+        if (!typed) {
+          alert('Escribe el nombre de la nueva categoría.')
+          return
+        }
+        const existing = serviceCategories.find(c => c.name.trim().toLowerCase() === typed.toLowerCase())
+        if (existing) {
+          targetCategoryId = existing.id
+        } else {
+          const created = await addCategory({ name: typed, description: '', image: '/images/service_nails.png' })
+          if (!created?.id) throw new Error('No se pudo crear la categoría.')
+          targetCategoryId = created.id
+        }
       }
+
+      if (editingService) {
+        await updateService(editingService.id, { ...payload, categoryId: targetCategoryId })
+      } else {
+        await addService(targetCategoryId, payload)
+      }
+      try { localStorage.setItem(LAST_SERVICE_CATEGORY_KEY, targetCategoryId) } catch { /* sin almacenamiento */ }
+      setNewCategoryName('')
       setShowServiceModal(false)
     } catch (err) {
       alert(err?.message || 'Error al guardar servicio en PostgreSQL.')
@@ -380,7 +411,20 @@ export default function AdminServicios() {
                       {serviceCategories.map(c => (
                         <option key={c.id} value={c.id}>{c.name}</option>
                       ))}
+                      <option value={NEW_CATEGORY_VALUE}>+ Nueva categoría…</option>
                     </select>
+                    {serviceCategoryId === NEW_CATEGORY_VALUE && (
+                      <input
+                        type="text"
+                        placeholder="Nombre de la nueva categoría"
+                        value={newCategoryName}
+                        onChange={e => setNewCategoryName(e.target.value)}
+                        maxLength={60}
+                        style={{ marginTop: '8px' }}
+                        autoFocus
+                        required
+                      />
+                    )}
                   </div>
 
                   <div className={styles.formGroup}>

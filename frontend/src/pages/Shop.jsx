@@ -9,6 +9,7 @@ import InteractiveBackground from '../components/ui/InteractiveBackground'
 import DetailModal from '../components/ui/DetailModal'
 import { useCart } from '../context/CartContext'
 import { useAdmin } from '../context/AdminContext'
+import { categoryLabel } from '../utils/productCategories'
 
 const getPlaceholderUrl = (url) => {
   if (!url || !url.includes('unsplash.com')) return url;
@@ -34,10 +35,10 @@ function Shop() {
     const map = new Map()
     liveProducts.forEach(p => {
       if (p.category && p.category !== 'all' && p.category.toLowerCase() !== 'todos') {
-        const catId = p.category.trim()
-        if (!map.has(catId)) {
-          const displayName = p.categoryName || (catId.charAt(0).toUpperCase() + catId.slice(1))
-          map.set(catId, { id: catId, name: displayName })
+        // Se agrupa por nombre visible, así "facial" y "Cuidado Facial" cuentan como la misma categoría
+        const displayName = p.categoryName || categoryLabel(p.category)
+        if (!map.has(displayName)) {
+          map.set(displayName, { id: displayName, name: displayName })
         }
       }
     })
@@ -78,7 +79,7 @@ function Shop() {
 
   const filteredProducts = activeCategory === 'all' 
     ? liveProducts 
-    : liveProducts.filter(p => p.category === activeCategory)
+    : liveProducts.filter(p => (p.categoryName || categoryLabel(p.category)) === activeCategory)
 
   return (
     <motion.div 

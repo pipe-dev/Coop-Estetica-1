@@ -508,10 +508,25 @@ export function AdminProvider({ children }) {
 
   const updateService = async (serviceId, updatedData) => {
     const saved = await api.updateService(serviceId, updatedData)
-    setServiceCategories(prev => prev.map(cat => ({
-      ...cat,
-      services: (cat.services || []).map(s => s.id === serviceId ? { ...s, ...(saved || updatedData) } : s)
-    })))
+    const newCategoryId = updatedData?.categoryId
+    setServiceCategories(prev => {
+      let moved = null
+      const next = prev.map(cat => ({
+        ...cat,
+        services: (cat.services || []).flatMap(s => {
+          if (s.id !== serviceId) return [s]
+          const merged = { ...s, ...(saved || updatedData) }
+          // Si cambió de categoría, se retira de la actual y se agrega a la nueva
+          if (newCategoryId && newCategoryId !== cat.id) {
+            moved = merged
+            return []
+          }
+          return [merged]
+        }),
+      }))
+      if (!moved) return next
+      return next.map(cat => (cat.id === newCategoryId ? { ...cat, services: [...(cat.services || []), moved] } : cat))
+    })
     return saved
   }
 

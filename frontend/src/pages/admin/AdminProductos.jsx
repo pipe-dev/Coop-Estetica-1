@@ -1,33 +1,27 @@
-import React, { useState } from 'react'
+import React, { useState, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Search, Filter, Edit2, Trash2, Eye, EyeOff, Package, DollarSign, CheckCircle2, AlertTriangle, Image as ImageIcon, ShoppingCart, CreditCard, Download, FolderUp } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
 import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString } from '../../utils/currencyUtils'
 import { exportProductsInventory } from '../../utils/exportUtils'
-import { normalizeProductImageUrl } from '../../utils/productMediaUtils'
+import {
+  buildCategoryOptions,
+  categoryLabel,
+  resolveCategoryValue,
+  getLastProductCategory,
+  rememberProductCategory,
+} from '../../utils/productCategories'
 import ImageUploader from '../../components/admin/ImageUploader'
 import BulkProductUploaderModal from '../../components/admin/BulkProductUploaderModal'
 import ResilientImage from '../../components/ui/ResilientImage'
 import styles from './AdminProductos.module.css'
 import { backdropClose } from '../../utils/backdropClose'
 
-const BULK_CATEGORIES = [
-  { id: 'facial', name: 'Cuidado Facial' },
-  { id: 'corporal', name: 'Cuidado Corporal' },
-  { id: 'sueros', name: 'Sueros & Elixires' },
-  { id: 'kits', name: 'Kits de Regalo' }
-]
-
-const PRESET_IMAGES = [
-  { name: 'Sérum / Elixir', url: 'https://images.unsplash.com/photo-1620916566398-39f1143ab7be?q=80&w=600&auto=format&fit=crop' },
-  { name: 'Crema Facial', url: 'https://images.unsplash.com/photo-1599305090598-fe179d501227?q=80&w=600&auto=format&fit=crop' },
-  { name: 'Exfoliante / Corporal', url: 'https://images.unsplash.com/photo-1608248543803-ba4f8c70ae0b?q=80&w=600&auto=format&fit=crop' },
-  { name: 'Aceite Corporal', url: 'https://images.unsplash.com/photo-1617897903246-719242758050?q=80&w=600&auto=format&fit=crop' },
-  { name: 'Kit / Cuidado Uñas', url: 'https://images.unsplash.com/photo-1604654894610-df63bc536371?q=80&w=600&auto=format&fit=crop' }
-]
-
 export default function AdminProductos() {
   const { products, addProduct, bulkAddProducts, updateProduct, deleteProduct, toggleProductAvailability, sellProduct } = useAdmin()
+
+  // Categorías disponibles = las que ya usan los productos guardados (+ las 4 históricas)
+  const categoryOptions = useMemo(() => buildCategoryOptions(products), [products])
 
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
@@ -48,12 +42,12 @@ export default function AdminProductos() {
 
   // Form Fields (Product)
   const [name, setName] = useState('')
-  const [category, setCategory] = useState('facial')
+  const [category, setCategory] = useState('') // texto libre; se guarda y se recuerda para los siguientes productos
   const [brand, setBrand] = useState('ÁUREA LUXURY')
   const [priceInput, setPriceInput] = useState('')
   const [stock, setStock] = useState(10)
   const [description, setDescription] = useState('')
-  const [image, setImage] = useState(PRESET_IMAGES[0].url)
+  const [image, setImage] = useState('')
 
   const handleOpenSaleModal = (prod = null) => {
     const firstAvailable = products.find(p => p.active !== false && Number(p.stock) > 0)
@@ -105,12 +99,14 @@ export default function AdminProductos() {
   const handleOpenAddModal = () => {
     setEditingProduct(null)
     setName('')
-    setCategory('facial')
+    // Recuerda la última categoría usada para no tener que escribirla en cada producto
+    const last = getLastProductCategory()
+    setCategory(last ? categoryLabel(last) : '')
     setBrand('Catheryne Ríos Luxury')
     setPriceInput('')
     setStock(10)
     setDescription('')
-    setImage(PRESET_IMAGES[0].url)
+    setImage('')
     setProductActive(true)
     setShowModal(true)
   }
@@ -118,12 +114,12 @@ export default function AdminProductos() {
   const handleOpenEditModal = (prod) => {
     setEditingProduct(prod)
     setName(prod.name || '')
-    setCategory(prod.category || 'facial')
+    setCategory(prod.category ? categoryLabel(prod.category) : '')
     setBrand(prod.brand || 'Catheryne Ríos Luxury')
     setPriceInput(prod.price ? formatCOP(prod.price) : '')
     setStock(prod.stock !== undefined ? prod.stock : 10)
     setDescription(prod.description || '')
-    setImage(prod.image || PRESET_IMAGES[0].url)
+    setImage(prod.image || '')
     // Si es borrador sin precio aún, preselecciona publicar para que al ponerle precio quede activo automáticamente
     setProductActive(prod.active !== false || Number(prod.price || 0) === 0)
     setShowModal(true)
@@ -138,20 +134,22 @@ export default function AdminProductos() {
       return
     }
 
-    let finalImage = image
-    if (image && image.trim()) {
-      const checkedImg = normalizeProductImageUrl(image)
-      if (!checkedImg.ok) {
-        alert(checkedImg.reason || 'El enlace de imagen no es válido.')
-        return
-      }
-      finalImage = checkedImg.url
+    const categoryValue = resolveCategoryValue(category, categoryOptions)
+    if (!categoryValue) {
+      alert('Escribe o elige una categoría para el producto.')
+      return
+    }
+
+    const finalImage = (image || '').trim()
+    if (productActive && !finalImage) {
+      alert('Para publicar el producto en la tienda, sube una foto (o desmarca "Visible en la tienda pública" para guardarlo como borrador).')
+      return
     }
 
     const parsedStock = Math.max(0, parseInt(stock, 10) || 0)
     const productPayload = {
       name: name.trim(),
-      category,
+      category: categoryValue,
       brand,
       price: numericPrice || 0,
       stock: parsedStock,
@@ -167,6 +165,7 @@ export default function AdminProductos() {
       } else {
         await addProduct(productPayload)
       }
+      rememberProductCategory(categoryValue)
       setShowModal(false)
     } catch (err) {
       alert(err?.message || 'Error al guardar producto en el servidor.')
@@ -190,7 +189,7 @@ export default function AdminProductos() {
         ? true
         : selectedCategory === 'drafts'
         ? p.active === false
-        : p.category === selectedCategory
+        : categoryLabel(p.category) === categoryLabel(selectedCategory)
     const matchSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
                         (p.brand && p.brand.toLowerCase().includes(searchTerm.toLowerCase()))
     return matchCat && matchSearch
@@ -274,10 +273,9 @@ export default function AdminProductos() {
             >
               <option value="all">Todas las Categorías</option>
               <option value="drafts">Solo Borradores / Ocultos ({draftsCount})</option>
-              <option value="facial">Cuidado Facial</option>
-              <option value="corporal">Cuidado Corporal</option>
-              <option value="sueros">Sueros & Elixires</option>
-              <option value="kits">Kits de Regalo</option>
+              {categoryOptions.map(opt => (
+                <option key={opt.id} value={opt.id}>{opt.name}</option>
+              ))}
             </select>
           </div>
         </div>
@@ -334,7 +332,7 @@ export default function AdminProductos() {
                   />
                   
                   <div className={styles.badgeTopLeft}>
-                    <span className={styles.categoryBadge}>{prod.category || 'Cosmética'}</span>
+                    <span className={styles.categoryBadge}>{categoryLabel(prod.category)}</span>
                   </div>
 
                   <div className={styles.badgeTopRight}>
@@ -472,12 +470,21 @@ export default function AdminProductos() {
               <div className={styles.formRowTwo}>
                 <div className={styles.formGroup}>
                   <label>Categoría</label>
-                  <select value={category} onChange={e => setCategory(e.target.value)}>
-                    <option value="facial">Cuidado Facial</option>
-                    <option value="corporal">Cuidado Corporal</option>
-                    <option value="sueros">Sueros & Elixires</option>
-                    <option value="kits">Kits de Regalo</option>
-                  </select>
+                  <input
+                    type="text"
+                    list="product-category-options"
+                    placeholder="Elige una o escribe una nueva"
+                    value={category}
+                    onChange={e => setCategory(e.target.value)}
+                    maxLength={80}
+                    autoComplete="off"
+                    required
+                  />
+                  <datalist id="product-category-options">
+                    {categoryOptions.map(opt => (
+                      <option key={opt.id} value={opt.name} />
+                    ))}
+                  </datalist>
                 </div>
 
                 <div className={styles.formGroup}>
@@ -533,20 +540,6 @@ export default function AdminProductos() {
                 />
               </div>
 
-              <div className={styles.formGroup}>
-                <label>O pegar enlace directo / Google Drive</label>
-                <input
-                  type="url"
-                  placeholder="https://drive.google.com/file/d/.../view"
-                  value={image}
-                  onChange={e => {
-                    const val = e.target.value
-                    const norm = normalizeProductImageUrl(val)
-                    setImage(norm.ok && norm.source === 'google_drive' ? norm.url : val)
-                  }}
-                />
-              </div>
-
               <label
                 style={{
                   display: 'flex',
@@ -570,22 +563,6 @@ export default function AdminProductos() {
                   Visible en la tienda pública (desmarcar para guardar como <strong>Borrador oculto</strong>)
                 </span>
               </label>
-
-              <div className={styles.formGroup}>
-                <label>O elegir una imagen predefinida</label>
-                <div className={styles.presetsGrid}>
-                  {PRESET_IMAGES.map((preset, idx) => (
-                    <div 
-                      key={idx} 
-                      className={`${styles.presetItem} ${image === preset.url ? styles.activePreset : ''}`}
-                      onClick={() => setImage(preset.url)}
-                    >
-                      <img src={preset.url} alt={preset.name} />
-                      <span>{preset.name}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
 
               <div className={styles.modalBtnGroup}>
                 <button type="button" className={styles.cancelBtn} onClick={() => setShowModal(false)}>
@@ -691,7 +668,7 @@ export default function AdminProductos() {
       <BulkProductUploaderModal
         isOpen={isBulkModalOpen}
         onClose={() => setIsBulkModalOpen(false)}
-        categories={BULK_CATEGORIES}
+        categories={categoryOptions}
         onBulkSave={bulkAddProducts}
       />
     </div>
