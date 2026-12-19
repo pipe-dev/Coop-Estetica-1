@@ -13,7 +13,7 @@ export default function ResilientImage({
   className = '',
   style,
   eager = false,
-  width = 800,
+  width = 600,
   onLoad,
   onError,
 }) {
