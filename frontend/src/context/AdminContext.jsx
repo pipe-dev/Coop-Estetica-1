@@ -680,22 +680,23 @@ export function AdminProvider({ children }) {
         reason,
         resolvedBy
       })
-    const nowStr = getLocalDateTimeString()
-    const recId = savedSession?.reconciliationId || `rec-${Date.now()}`
-    setReconciliations(prev => [{
-      id: recId,
-      sessionId,
-      resolutionType,
-      amount: parseFloat(amount) || 0,
-      reason,
-      resolvedBy,
-      resolvedAt: nowStr
-    }, ...prev])
-    setCashSessions(prev => prev.map(s =>
-      s.id === sessionId ? { ...s, ...savedSession, resolutionType, resolutionReason: reason } : s
-    ))
-    await refreshData()
-    return savedSession
+      const nowStr = getLocalDateTimeString()
+      const recId = savedSession?.reconciliationId || `rec-${Date.now()}`
+      setReconciliations(prev => [{
+        id: recId,
+        sessionId,
+        resolutionType,
+        amount: parseFloat(amount) || 0,
+        reason,
+        resolvedBy,
+        resolvedAt: nowStr
+      }, ...prev])
+      setCashSessions(prev => prev.map(s =>
+        s.id === sessionId ? { ...s, ...savedSession, resolutionType, resolutionReason: reason } : s
+      ))
+      await refreshData()
+      return savedSession
+    })
   }
 
   const settlePayroll = async (payload) => {
