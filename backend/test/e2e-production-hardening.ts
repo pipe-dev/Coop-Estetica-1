@@ -340,7 +340,7 @@ async function runHardeningTests() {
   const bulkRes = await productsService.bulkCreateDrafts({
     items: [
       { image: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz123/view?usp=sharing' },
-      { name: 'Crema Facial Prueba', image: 'https://i.ibb.co/test/crema.webp', price: 0 },
+      { name: 'Crema Facial Prueba', image: 'https://res.cloudinary.com/demo/image/upload/sample.webp', price: 0 },
     ],
   });
   assert.strictEqual(bulkRes.createdCount, 2);
