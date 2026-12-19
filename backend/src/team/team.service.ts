@@ -17,7 +17,7 @@ export class TeamService {
   async getAllPublic() {
     return this.cache.getOrSet('team:public', () =>
       this.prisma.teamMember.findMany({
-        where: { active: true },
+        where: { active: true, deletedAt: null },
         select: {
           id: true,
           name: true,
@@ -34,6 +34,7 @@ export class TeamService {
 
   async getAllAdmin() {
     return this.prisma.teamMember.findMany({
+      where: { deletedAt: null },
       include: {
         user: { select: { id: true, email: true, active: true } },
       },
@@ -104,7 +105,10 @@ export class TeamService {
   }
 
   async delete(id: string) {
-    const deleted = await this.prisma.teamMember.delete({ where: { id } });
+    const deleted = await this.prisma.teamMember.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
     this.invalidateCache();
     return deleted;
   }

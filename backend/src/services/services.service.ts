@@ -33,10 +33,10 @@ export class ServicesService {
   async getAllCategories(includeInactive = false) {
     const fetchCategories = () =>
       this.prisma.serviceCategory.findMany({
-        where: includeInactive ? {} : { active: true },
+        where: includeInactive ? { deletedAt: null } : { active: true, deletedAt: null },
         include: {
           services: {
-            where: includeInactive ? {} : { active: true },
+            where: includeInactive ? { deletedAt: null } : { active: true, deletedAt: null },
             orderBy: { name: 'asc' },
           },
         },
@@ -85,8 +85,9 @@ export class ServicesService {
   }
 
   async deleteCategory(id: string) {
-    const deleted = await this.prisma.serviceCategory.delete({
+    const deleted = await this.prisma.serviceCategory.update({
       where: { id },
+      data: { deletedAt: new Date() },
     });
     this.invalidateCache();
     return deleted;
@@ -98,7 +99,7 @@ export class ServicesService {
   async getAllServices(includeInactive = false) {
     const fetchServices = () =>
       this.prisma.service.findMany({
-        where: includeInactive ? {} : { active: true },
+        where: includeInactive ? { deletedAt: null } : { active: true, deletedAt: null },
         include: {
           category: {
             select: { id: true, name: true },
@@ -211,8 +212,9 @@ export class ServicesService {
   }
 
   async deleteService(id: string) {
-    const deleted = await this.prisma.service.delete({
+    const deleted = await this.prisma.service.update({
       where: { id },
+      data: { deletedAt: new Date() },
     });
     this.invalidateCache();
     return deleted;

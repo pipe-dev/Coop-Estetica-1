@@ -54,7 +54,7 @@ export class ProductsService {
   async getAllPublic() {
     return this.cache.getOrSet('products:public', () =>
       this.prisma.product.findMany({
-        where: { active: true },
+        where: { active: true, deletedAt: null },
         orderBy: { createdAt: 'desc' },
       }),
     );
@@ -62,6 +62,7 @@ export class ProductsService {
 
   async getAllAdmin() {
     return this.prisma.product.findMany({
+      where: { deletedAt: null },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -339,7 +340,10 @@ export class ProductsService {
   }
 
   async delete(id: string) {
-    const deleted = await this.prisma.product.delete({ where: { id } });
+    const deleted = await this.prisma.product.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
     this.invalidateCache();
     return deleted;
   }

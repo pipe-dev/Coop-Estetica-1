@@ -12,12 +12,14 @@ export class ClientsService {
     return this.prisma.client.findMany({
       where: trimmed
         ? {
-            OR: [
-              { name: { contains: trimmed, mode: 'insensitive' } },
-              { phone: { contains: trimmed } },
-            ],
+            AND: [{ deletedAt: null }, {
+              OR: [
+                { name: { contains: trimmed, mode: 'insensitive' } },
+                { phone: { contains: trimmed } },
+              ],
+            }],
           }
-        : undefined,
+        : { deletedAt: null },
       take: safeLimit,
       include: {
         appointments: {
@@ -108,8 +110,9 @@ export class ClientsService {
   }
 
   async deleteClient(id: string) {
-    return this.prisma.client.delete({
+    return this.prisma.client.update({
       where: { id },
+      data: { deletedAt: new Date() },
     });
   }
 }
