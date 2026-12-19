@@ -4,6 +4,8 @@
  * 'ñ', and Colombian peso formatting in Microsoft Excel, Google Sheets and Numbers.
  */
 
+import { getLocalDateString, toBogotaDateString } from './currencyUtils'
+
 // Helper to escape values for RFC 4180 compliant CSV.
 // Previene inyección de fórmulas en Excel: valores que empiezan por =, +, -, @, tab o retorno
 // se anteponen con una comilla simple para que se traten como texto.
@@ -19,6 +21,12 @@ function escapeCSVValue(val) {
   }
   return `"${stringVal}"`
 }
+
+/** Fecha del día en zona horaria de Bogotá (YYYY-MM-DD) para nombres de archivo */
+const bogotaDateStamp = () => getLocalDateString()
+
+/** Normaliza una fecha ISO/Date a YYYY-MM-DD en zona horaria de Bogotá */
+const bogotaTxDate = (d) => toBogotaDateString(d) || ''
 
 /**
  * Downloads data as a .csv file
@@ -71,7 +79,7 @@ export function exportCajaTransactions(transactions, periodLabel = 'General') {
 
   const rows = transactions.map(t => [
     t.id || 'N/A',
-    t.date || '',
+    bogotaTxDate(t.date) || '',
     t.type || 'Ingreso',
     t.description || '',
     t.category || 'General',
@@ -89,7 +97,7 @@ export function exportCajaTransactions(transactions, periodLabel = 'General') {
   rows.push(['TOTALES', '', 'EGRESOS TOTALES', '', '', '', -totalOut])
   rows.push(['TOTALES', '', 'BALANCE NETO', '', '', '', net])
 
-  const dateStamp = new Date().toISOString().split('T')[0]
+  const dateStamp = bogotaDateStamp()
   downloadCSV({
     headers,
     rows,
@@ -123,7 +131,7 @@ export function exportAuditHistory(auditEvents) {
     e.amount ? `${e.amountPrefix || ''}$${Number(e.amount).toLocaleString('es-CO')} COP` : 'N/A'
   ])
 
-  const dateStamp = new Date().toISOString().split('T')[0]
+  const dateStamp = bogotaDateStamp()
   downloadCSV({
     headers,
     rows,
@@ -166,7 +174,7 @@ export function exportClientsDirectory(clients, appointments = []) {
     ]
   })
 
-  const dateStamp = new Date().toISOString().split('T')[0]
+  const dateStamp = bogotaDateStamp()
   downloadCSV({
     headers,
     rows,
@@ -219,7 +227,7 @@ export function exportPayrollReport(teamMembers, appointments = [], transactions
     ]
   })
 
-  const dateStamp = new Date().toISOString().split('T')[0]
+  const dateStamp = bogotaDateStamp()
   downloadCSV({
     headers,
     rows,
@@ -257,7 +265,7 @@ export function exportProductsInventory(products) {
   rows.push(['---', '---', '---', '---', '---', '---', '---', '---'])
   rows.push(['TOTALES', '', '', '', '', '', 'VALOR TOTAL INVENTARIO', `$${totalValue.toLocaleString('es-CO')} COP`])
 
-  const dateStamp = new Date().toISOString().split('T')[0]
+  const dateStamp = bogotaDateStamp()
   downloadCSV({
     headers,
     rows,
@@ -310,7 +318,7 @@ export function exportSpecialistHistory(appointments, specialist) {
   rows.push(['---', '---', '---', '---', '---', '---', '---', '', '', ''])
   rows.push(['TOTALES', '', '', '', '', `${paidApps.length} Servicios Pagadas`, '', '', 'TOTAL GANADO', totalNet])
 
-  const dateStamp = new Date().toISOString().split('T')[0]
+  const dateStamp = bogotaDateStamp()
   const specName = (specialist?.name || 'Especialista').replace(/\s+/g, '_')
   downloadCSV({
     headers,
