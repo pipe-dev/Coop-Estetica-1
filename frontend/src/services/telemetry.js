@@ -1,13 +1,9 @@
 // Motor de telemetría y captura de excepciones en cliente para Catheryne Ríos Estética
 const getTelemetryBaseUrl = () => {
-  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    if (host !== 'localhost' && host !== '127.0.0.1') {
-      return 'https://catheryne-rios-backend.onrender.com/api';
-    }
-  }
-  return 'http://localhost:4000/api';
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+  const isLocal = host === 'localhost' || host === '127.0.0.1';
+  if (!isLocal) return 'https://catheryne-rios-backend.onrender.com/api';
+  return import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
 };
 const API_BASE_URL = getTelemetryBaseUrl();
 const APP_VERSION = `v${import.meta.env.VITE_APP_VERSION || '1.0.0'}`;

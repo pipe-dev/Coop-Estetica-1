@@ -1,13 +1,12 @@
 // Cliente de conexión HTTP y sincronización viva con PostgreSQL para Catheryne Ríos Estética
+// En producción la dirección del backend es fija (evita que una variable vieja en Vercel apunte a otro servidor).
+// VITE_API_URL solo se respeta al desarrollar en localhost.
+export const PRODUCTION_API_URL = 'https://catheryne-rios-backend.onrender.com/api'
 export const getApiBaseUrl = () => {
-  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname
-    if (host !== 'localhost' && host !== '127.0.0.1') {
-      return 'https://catheryne-rios-backend.onrender.com/api'
-    }
-  }
-  return 'http://localhost:4000/api'
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost'
+  const isLocal = host === 'localhost' || host === '127.0.0.1'
+  if (!isLocal) return PRODUCTION_API_URL
+  return import.meta.env.VITE_API_URL || 'http://localhost:4000/api'
 }
 const API_BASE_URL = getApiBaseUrl()
 
