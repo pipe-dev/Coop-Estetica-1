@@ -128,6 +128,31 @@ export default function AdminEquipo() {
     }
   }
 
+  const handleCommissionPinSubmit = async (e) => {
+    e.preventDefault()
+    if (!commissionEditMember) return
+    const parsed = parseFloat(commissionNewRate)
+    if (!isFinite(parsed) || parsed < 0 || parsed > 100) {
+      alert('Ingresa un porcentaje válido entre 0 y 100.')
+      return
+    }
+    if (!commissionOwnerPin.trim()) {
+      alert('Ingresa el PIN Maestro de la Dueña para autorizar el cambio de comisión.')
+      return
+    }
+
+    try {
+      await updateTeamMember(commissionEditMember.id, { commissionRate: parsed }, commissionOwnerPin.trim())
+      setCommissionEditMember(null)
+      setCommissionNewRate('')
+      setCommissionOwnerPin('')
+      setShowCommissionPinModal(false)
+      alert(`Comisión de ${commissionEditMember.name} actualizada a ${parsed}%.`)
+    } catch (err) {
+      alert(err?.message || 'No se pudo actualizar la comisión. Verifica el PIN Maestro e intenta nuevamente.')
+    }
+  }
+
   return (
     <div className={styles.equipoContainer}>
       
@@ -205,13 +230,10 @@ export default function AdminEquipo() {
                     className={styles.editRateBtn}
                     title="Modificar porcentaje de comisión"
                     onClick={() => {
-                      const newRate = prompt(`Actualizar % de comisión para ${member.name}:`, member.commissionRate)
-                      if (newRate !== null) {
-                        const parsed = parseFloat(newRate)
-                        if (!isNaN(parsed) && parsed >= 0 && parsed <= 100) {
-                          updateTeamMember(member.id, { commissionRate: parsed })
-                        }
-                      }
+                      setCommissionEditMember(member)
+                      setCommissionNewRate(String(member.commissionRate))
+                      setCommissionOwnerPin('')
+                      setShowCommissionPinModal(true)
                     }}
                   >
                     Editar %
@@ -320,6 +342,58 @@ export default function AdminEquipo() {
                 </button>
                 <button type="submit" className={styles.saveBtn}>
                   Guardar Especialista
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE COMISIÓN CON PIN MAESTRO */}
+      {showCommissionPinModal && commissionEditMember && (
+        <div className={styles.modalOverlay} {...backdropClose(() => setShowCommissionPinModal(false))}>
+          <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
+            <h3>Autorizar Cambio de Comisión</h3>
+            <p className={styles.modalSubtitle}>
+              Cambiar el porcentaje de comisión de <strong>{commissionEditMember.name}</strong> requiere el PIN Maestro de la Dueña.
+            </p>
+
+            <form onSubmit={handleCommissionPinSubmit} className={styles.modalForm}>
+              <div className={styles.formGroup}>
+                <label>Nuevo % de Comisión</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  placeholder="Ej. 40"
+                  value={commissionNewRate}
+                  onChange={e => setCommissionNewRate(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className={styles.formGroup}>
+                <label>PIN Maestro de la Dueña</label>
+                <input
+                  type="text"
+                  placeholder="Ej. 202626"
+                  value={commissionOwnerPin}
+                  onChange={e => setCommissionOwnerPin(e.target.value)}
+                  maxLength={8}
+                  autoFocus
+                  required
+                />
+                <span style={{ fontSize: '0.75rem', color: '#b45309', display: 'block', marginTop: '4px' }}>
+                  Solo la Dueña (OWNER) puede modificar la comisión de una especialista.
+                </span>
+              </div>
+
+              <div className={styles.modalBtnGroup}>
+                <button type="button" className={styles.closeBtn} onClick={() => setShowCommissionPinModal(false)}>
+                  Cancelar
+                </button>
+                <button type="submit" className={styles.saveBtn}>
+                  Guardar Comisión
                 </button>
               </div>
             </form>
