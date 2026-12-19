@@ -66,19 +66,29 @@ export class ConfigNegocioService {
       masterPin,
       masterPinHash,
       adminPin,
+      adminPinHash,
       servicesAdminPin,
+      servicesAdminPinHash,
       productsAdminPin,
+      productsAdminPinHash,
       specialistPin,
+      specialistPinHash,
       telemetryPin,
+      telemetryPinHash,
       ...adminData
     } = config;
     void masterPin;
     void masterPinHash;
     void adminPin;
+    void adminPinHash;
     void servicesAdminPin;
+    void servicesAdminPinHash;
     void productsAdminPin;
+    void productsAdminPinHash;
     void specialistPin;
+    void specialistPinHash;
     void telemetryPin;
+    void telemetryPinHash;
     return adminData;
   }
 
@@ -120,28 +130,29 @@ export class ConfigNegocioService {
       }
     }
 
-    const pinFields = ['masterPin', 'adminPin', 'servicesAdminPin', 'productsAdminPin', 'specialistPin'];
-    for (const pinKey of pinFields) {
-      if (rawData[pinKey] !== undefined && rawData[pinKey] !== null && String(rawData[pinKey]).trim() !== '') {
-        const cleanPin = String(rawData[pinKey]).trim();
+    const pinFields = [
+      { field: 'masterPin', hashField: 'masterPinHash' },
+      { field: 'adminPin', hashField: 'adminPinHash' },
+      { field: 'servicesAdminPin', hashField: 'servicesAdminPinHash' },
+      { field: 'productsAdminPin', hashField: 'productsAdminPinHash' },
+      { field: 'specialistPin', hashField: 'specialistPinHash' },
+    ];
+    for (const { field, hashField } of pinFields) {
+      if (rawData[field] !== undefined && rawData[field] !== null && String(rawData[field]).trim() !== '') {
+        const cleanPin = String(rawData[field]).trim();
         if (!/^\d{6}$/.test(cleanPin)) {
-          throw new Error(`El campo ${pinKey} debe tener exactamente 6 dígitos numéricos.`);
+          throw new Error(`El campo ${field} debe tener exactamente 6 dígitos numéricos.`);
         }
-        cleanData[pinKey] = cleanPin;
+        // Solo se guarda el hash Bcrypt; nunca el texto plano.
+        cleanData[hashField] = await bcrypt.hash(cleanPin, 10);
       }
-    }
-    if (cleanData.masterPin) {
-      cleanData.masterPinHash = await bcrypt.hash(cleanData.masterPin, 10);
-    }
-    if (cleanData.servicesAdminPin && !cleanData.adminPin) {
-      cleanData.adminPin = cleanData.servicesAdminPin;
     }
     if (rawData.telemetryPin !== undefined && rawData.telemetryPin !== null && String(rawData.telemetryPin).trim() !== '') {
       const cleanTelPin = String(rawData.telemetryPin).trim();
       if (!/^\d{4,8}$/.test(cleanTelPin)) {
         throw new Error('El PIN de telemetría debe tener entre 4 y 8 dígitos numéricos.');
       }
-      cleanData.telemetryPin = cleanTelPin;
+      cleanData.telemetryPinHash = await bcrypt.hash(cleanTelPin, 10);
     }
 
     return this.prisma.businessConfig.upsert({

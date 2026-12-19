@@ -23,7 +23,7 @@ export class ProductsService {
   }
 
   private assertNonNegativeNumber(val: unknown, label: string): number {
-    const num = Number(val);
+    const num = Math.round(Number(val));
     if (!Number.isFinite(num) || num < 0) {
       throw new BadRequestException(`${label} debe ser un número válido mayor o igual a 0.`);
     }

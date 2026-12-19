@@ -24,7 +24,7 @@ export class CashService {
     if (val === undefined || val === null || val === '') {
       throw new BadRequestException(`${options.label} es obligatorio.`);
     }
-    const num = Number(val);
+    const num = Math.round(Number(val));
     if (!Number.isFinite(num)) {
       throw new BadRequestException(`${options.label} debe ser un valor numérico válido.`);
     }

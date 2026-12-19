@@ -961,19 +961,23 @@ export class AppointmentsService {
           throw new BadRequestException('El valor de la cita no es válido.');
         }
 
-        // Costo de insumos: del dato enviado si es válido, si no del appointment.
-        const supplyCost = data.supplyCost !== undefined && data.supplyCost !== null
-          ? Number(data.supplyCost)
-          : Number(app.supplyCost || 0);
+        // Costo de insumos: del dato enviado si es válido, si no del appointment. Siempre entero.
+        const supplyCost = Math.round(
+          data.supplyCost !== undefined && data.supplyCost !== null
+            ? Number(data.supplyCost)
+            : Number(app.supplyCost || 0),
+        );
         if (!Number.isFinite(supplyCost) || supplyCost < 0) {
           throw new BadRequestException('El costo de insumos no puede ser negativo.');
         }
 
         // Comisión: se calcula en el servidor con la tasa congelada.
         // Solo la Propietaria (OWNER) puede hacer override manual de comisión (exige PIN, validado en el guard).
-        const commissionRate = data.commissionRate !== undefined && data.commissionRate !== null
-          ? Number(data.commissionRate)
-          : Number(app.commissionRate || 0);
+        const commissionRate = Math.round(
+          data.commissionRate !== undefined && data.commissionRate !== null
+            ? Number(data.commissionRate)
+            : Number(app.commissionRate || 0),
+        );
         if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
           throw new BadRequestException('El porcentaje de comisión debe estar entre 0 y 100.');
         }
@@ -999,7 +1003,7 @@ export class AppointmentsService {
             throw new ForbiddenException('El PIN Maestro suministrado es incorrecto.');
           }
 
-          commissionAmount = Number(data.commissionAmount);
+          commissionAmount = Math.round(Number(data.commissionAmount));
           if (!Number.isFinite(commissionAmount) || commissionAmount < 0 || commissionAmount > totalPrice) {
             throw new BadRequestException('La comisión manual no puede ser negativa ni superar el valor cobrado.');
           }

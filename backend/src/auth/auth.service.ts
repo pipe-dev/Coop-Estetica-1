@@ -61,39 +61,52 @@ export class AuthService {
 
     const trimmed = String(pin).trim();
 
-    const activeMasterPin = config?.masterPin || '202626';
-    const activeServicesPin = config?.servicesAdminPin || config?.adminPin || '111111';
-    const activeProductsPin = config?.productsAdminPin || '222222';
-    const activeSpecialistPin = config?.specialistPin || '777777';
+    // Prioridad 1: comparar contra hash Bcrypt (columnas *Hash). Nunca se almacena texto plano nuevo.
+    const checkHash = async (hash?: string): Promise<boolean> => {
+      if (!hash) return false;
+      try { return await bcrypt.compare(trimmed, hash); } catch { return false; }
+    };
 
-    // 1. Validar Dueña: si existe masterPinHash en BD, comparar contra el hash vigente
-    let isOwner = false;
-    if (config?.masterPinHash) {
-      isOwner = await bcrypt.compare(trimmed, config.masterPinHash);
-    } else {
-      isOwner = trimmed === activeMasterPin;
-    }
+    // Fallback a texto plano solo durante la migración de PINs existentes.
+    const checkPlain = (stored?: string, fallback?: string): boolean => {
+      const val = stored || fallback || '';
+      return trimmed === val;
+    };
 
     let matchedRole: 'OWNER' | 'ADMIN_SERVICIOS' | 'ADMIN_PRODUCTOS' | 'ADMIN' | 'SPECIALIST' | null = null;
     let sub = 'admin-owner';
     let name = 'Catheryne Ríos (Propietaria)';
 
+    const isOwner = await checkHash(config?.masterPinHash)
+      || checkPlain(config?.masterPin, '202626');
     if (isOwner) {
       matchedRole = 'OWNER';
       sub = 'admin-owner';
       name = 'Catheryne Ríos (Propietaria)';
-    } else if (trimmed === activeServicesPin) {
-      matchedRole = 'ADMIN_SERVICIOS';
-      sub = 'staff-admin-servicios';
-      name = 'Administradora de Servicios';
-    } else if (trimmed === activeProductsPin) {
-      matchedRole = 'ADMIN_PRODUCTOS';
-      sub = 'staff-admin-productos';
-      name = 'Administrador de Productos';
-    } else if (trimmed === activeSpecialistPin) {
-      matchedRole = 'SPECIALIST';
-      sub = 'staff-specialist';
-      name = 'Especialista';
+    } else {
+      const isServices = await checkHash(config?.servicesAdminPinHash || config?.adminPinHash)
+        || checkPlain(config?.servicesAdminPin || config?.adminPin, '111111');
+      if (isServices) {
+        matchedRole = 'ADMIN_SERVICIOS';
+        sub = 'staff-admin-servicios';
+        name = 'Administradora de Servicios';
+      } else {
+        const isProducts = await checkHash(config?.productsAdminPinHash)
+          || checkPlain(config?.productsAdminPin, '222222');
+        if (isProducts) {
+          matchedRole = 'ADMIN_PRODUCTOS';
+          sub = 'staff-admin-productos';
+          name = 'Administrador de Productos';
+        } else {
+          const isSpecialist = await checkHash(config?.specialistPinHash)
+            || checkPlain(config?.specialistPin, '777777');
+          if (isSpecialist) {
+            matchedRole = 'SPECIALIST';
+            sub = 'staff-specialist';
+            name = 'Especialista';
+          }
+        }
+      }
     }
 
     if (matchedRole) {
@@ -124,8 +137,8 @@ export class AuthService {
 
     await this.prisma.businessConfig.upsert({
       where: { id: 'singleton' },
-      update: { masterPin: cleanPin, masterPinHash: hashed },
-      create: { id: 'singleton', masterPin: cleanPin, masterPinHash: hashed },
+      update: { masterPinHash: hashed },
+      create: { id: 'singleton', masterPinHash: hashed },
     });
 
     return { success: true, message: 'PIN Maestro actualizado exitosamente.' };

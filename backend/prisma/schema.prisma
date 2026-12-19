@@ -55,13 +55,19 @@ model BusinessConfig {
   promoBanner    String?   @default("")
   ownerEmail     String?   @default("")
   adminEmail     String?   @default("")
-  masterPinHash  String?   // Hash Bcrypt/Argon2 del PIN de 6 dígitos de la dueña
-  masterPin      String?   @default("202626") // PIN de la Dueña (Acceso Total - 6 dígitos)
-  servicesAdminPin String?   @default("111111")
-  productsAdminPin String?   @default("222222")
-  adminPin       String?   @default("111111") // PIN de la Administradora (Recepción - 6 dígitos)
-  specialistPin  String?   @default("777777") // PIN de Especialistas (Agenda y Monto Neto - 6 dígitos)
-  telemetryPin   String?   @default("5214")   // PIN de Telemetría y Logs del Sistema (4 dígitos)
+  masterPinHash  String?   // Hash Bcrypt del PIN de la dueña (solo hash, nunca texto plano)
+  servicesAdminPinHash String?   // Hash Bcrypt del PIN de administradora de servicios
+  productsAdminPinHash String?   // Hash Bcrypt del PIN de administradora de productos
+  adminPinHash   String?   // Hash Bcrypt del PIN de administradora (recepción)
+  specialistPinHash String?   // Hash Bcrypt del PIN de especialistas
+  telemetryPinHash   String?   // Hash Bcrypt del PIN de telemetría
+  // Las columnas de texto plano se mantienen solo por retrocompatibilidad durante la migración; no se escriben nuevos valores en texto plano.
+  masterPin      String?   
+  servicesAdminPin String?   
+  productsAdminPin String?   
+  adminPin       String?   
+  specialistPin  String?   
+  telemetryPin   String?   
   updatedAt      DateTime  @updatedAt
 }
 
@@ -78,8 +84,9 @@ model TeamMember {
   bio            String?
   experience     String?       // Ej: "6 años"
   color          String?       @default("#D4AF37")
-  commissionRate Float         @default(45) // Porcentaje de comisión neta (Ej: 40%, 45%, 50%)
+  commissionRate Int           @default(45) // Porcentaje de comisión neta en puntos enteros (Ej: 40 = 40%)
   active         Boolean       @default(true)
+  deletedAt      DateTime?     // Borrado lógico: no se elimina el historial contable
   
   user           User?
   appointments   Appointment[]
@@ -99,6 +106,7 @@ model ServiceCategory {
   image       String?
   order       Int       @default(0)
   active      Boolean   @default(true)
+  deletedAt   DateTime? // Borrado lógico
 
   services    Service[]
   createdAt   DateTime  @default(now())
@@ -110,13 +118,14 @@ model Service {
   categoryId  String
   category    ServiceCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   name        String
-  price       Float           // En Pesos Colombianos (COP)
+  price       Int             // En Pesos Colombianos (COP) enteros
   duration    Int             // Duración en minutos
   description String?
   includes    String?         // Texto o JSON de beneficios incluidos
   image       String?
   active      Boolean         @default(true)
-  supplyCost  Float?          @default(0)
+  supplyCost  Int?            @default(0) // Costo de insumos deducido
+  deletedAt   DateTime?       // Borrado lógico
 
   appointments Appointment[]
   createdAt   DateTime        @default(now())
@@ -133,14 +142,15 @@ model Product {
   name        String
   brand       String?   @default("Catheryne Ríos Luxury")
   category    String    // Ej: facial, corporal, unas, cabello
-  price       Float     // Precio regular en COP
-  salePrice   Float?    // Precio de oferta con descuento
+  price       Int     // Precio regular en COP (entero)
+  salePrice   Int?    // Precio de oferta con descuento
   stock       Int       @default(10)
   description String?
   image       String?
   featured    Boolean   @default(false)
   status      String    @default("Disponible") // Disponible, Agotado, Oculto
   active      Boolean   @default(true)
+  deletedAt   DateTime? // Borrado lógico
 
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -160,6 +170,7 @@ model Client {
   notes          String?       // Preferencias, piel sensible, alergias
   loyaltyPoints  Int           @default(0)
   registeredAt   DateTime      @default(now())
+  deletedAt      DateTime?     // Borrado lógico
 
   appointments   Appointment[]
 
@@ -191,11 +202,11 @@ model Appointment {
   time             String      // HH:mm AM/PM
   duration         Int?        @default(60) // Duración total en minutos (incluye multi-servicio)
   isBlocked        Boolean?    @default(false) // Marca bloqueos horarios de especialistas
-  price            Float       // Valor bruto del servicio en COP
-  commissionAmount Float       // Monto NETO que le corresponde a la especialista
-  commissionRate   Float?      // Porcentaje acordado
-  supplyCost       Float?      @default(0) // Costo de insumos deducido
-  aestheticAmount  Float?      // Monto que le queda a la estética
+  price            Int       // Valor bruto del servicio en COP (entero)
+  commissionAmount Int       // Monto NETO que le corresponde a la especialista
+  commissionRate   Int?      // Porcentaje acordado (puntos enteros)
+  supplyCost       Int?      @default(0) // Costo de insumos deducido
+  aestheticAmount  Int?      // Monto que le queda a la estética
   paymentMethod    String?     @default("Efectivo") // Efectivo, Transferencia, etc.
   status           String      @default("Reservada") // Reservada, En Atención, Pagada, Cancelada
   
@@ -204,6 +215,7 @@ model Appointment {
   cancelDetails    String?
   canceledBy       String?
   canceledAt       DateTime?
+  deletedAt        DateTime? // Borrado lógico
 
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
@@ -220,10 +232,10 @@ model CashSession {
   id                   String        @id @default(uuid())
   responsibleId        String
   responsibleName      String
-  initialBase          Float         @default(0)
-  expectedCash         Float?        // Efectivo esperado calculado al cierre para arqueo ciego
-  actualCash           Float?        // Efectivo contado por la recepcionista en arqueo ciego
-  difference           Float?        // Faltante (-) o Sobrante (+)
+  initialBase          Int         @default(0)
+  expectedCash         Int?        // Efectivo esperado calculado al cierre para arqueo ciego
+  actualCash           Int?        // Efectivo contado por la recepcionista en arqueo ciego
+  difference           Int?        // Faltante (-) o Sobrante (+)
   status               String        @default("Abierta") // Abierta, Cerrada
   isReconciled         Boolean       @default(false)
   reconciliationStatus String?       // Cuadrada Perfecta, Pendiente Reconciliación, Reconciliada
@@ -231,6 +243,7 @@ model CashSession {
   closingNotes         String?
   openedAt             DateTime      @default(now())
   closedAt             DateTime?
+  deletedAt            DateTime?     // Borrado lógico
 
   transactions         Transaction[]
 
@@ -243,7 +256,7 @@ model Transaction {
   session       CashSession? @relation(fields: [sessionId], references: [id])
   appointmentId String?      @unique // Evita doble cobro de la misma cita en PostgreSQL
   type          String       // Ingreso, Egreso
-  amount        Float        // Monto en COP
+  amount        Int        // Monto en COP (entero)
   description   String
   category      String       // Servicios, Venta de Productos, Insumos, Ajuste de Caja
   paymentMethod String       // Efectivo, Nequi, Daviplata, Tarjeta, Transferencia
@@ -252,6 +265,7 @@ model Transaction {
   serviceCategoryId String?
   serviceCategoryName String?
   date          DateTime     @default(now())
+  deletedAt     DateTime?     // Borrado lógico
 
   @@index([date])
   @@index([category, date])
@@ -269,13 +283,14 @@ model PayrollRecord {
   periodStart         DateTime
   periodEnd           DateTime
   totalServicesCount  Int
-  grossRevenue        Float      // Total bruto generado
-  advancesDeducted    Float?     @default(0) // Anticipos descontados en este corte
-  netCommissionTotal  Float      // Total neto a pagar a la especialista
+  grossRevenue        Int      // Total bruto generado (entero)
+  advancesDeducted    Int?     @default(0) // Anticipos descontados en este corte
+  netCommissionTotal  Int      // Total neto a pagar a la especialista (entero)
   paymentMethod       String?    @default("Efectivo")
   status              String     @default("Pagado")
   authorizedBy        String     @default("Catheryne Ríos (Propietaria)")
   authorizedAt        DateTime   @default(now())
+  deletedAt           DateTime?  // Borrado lógico
 
   @@index([specialistId, authorizedAt])
 }

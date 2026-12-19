@@ -53,7 +53,7 @@ export class TeamService {
   }) {
     const cleanName = sanitizeString(data.name, 100);
     if (!cleanName) throw new BadRequestException('El nombre de la especialista es obligatorio.');
-    const rate = data.commissionRate !== undefined && data.commissionRate !== null ? Number(data.commissionRate) : 45;
+    const rate = Math.round(data.commissionRate !== undefined && data.commissionRate !== null ? Number(data.commissionRate) : 45);
     if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
       throw new BadRequestException('El porcentaje de comisión debe estar entre 0 y 100.');
     }
@@ -88,7 +88,7 @@ export class TeamService {
     if (data.color !== undefined) updateData.color = data.color;
     if (data.active !== undefined) updateData.active = Boolean(data.active);
     if (data.commissionRate !== undefined) {
-      const rate = Number(data.commissionRate);
+      const rate = Math.round(Number(data.commissionRate));
       if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
         throw new BadRequestException('El porcentaje de comisión debe estar entre 0 y 100.');
       }
