@@ -38,6 +38,7 @@ gitlog.txt
 
 # Notas privadas de cuentas y accesos (nunca subir)
 *.local.md
+backend/scripts/migrate-report.json
 CUENTAS_Y_ACCESOS*
 npm
 *.tsbuildinfo
