@@ -14,23 +14,20 @@ export function toNumericCOP(value) {
   let str = String(value).trim()
   if (!str) return 0
 
-  // Si empieza con signo menos, ignorar signos negativos en entradas de monto positivo COP
+  // COP usa punto como separador de miles y coma como decimal.
+  // Eliminamos todo lo que no sea dígito, punto o coma.
   str = str.replace(/[^0-9.,]/g, '')
   if (!str) return 0
 
-  // Caso 1: formato con coma decimal colombiano ("120.000,50" -> parte entera "120000")
+  // Si hay coma, todo lo anterior es la parte entera (puntos son miles).
   if (str.includes(',')) {
     const [intPart] = str.split(',')
     const cleanInt = intPart.replace(/\./g, '')
     return cleanInt ? parseInt(cleanInt, 10) : 0
   }
 
-  // Caso 2: número con punto decimal inglés ("120000.5" o "120000.50") vs separador de miles ("120.000")
-  if (/^\d+\.\d{1,2}$/.test(str)) {
-    return Math.round(parseFloat(str))
-  }
-
-  const digits = str.replace(/\D/g, '')
+  // Sin coma: el punto es siempre separador de miles. Lo quitamos y parseamos enteros.
+  const digits = str.replace(/\./g, '')
   return digits ? parseInt(digits, 10) : 0
 }
 

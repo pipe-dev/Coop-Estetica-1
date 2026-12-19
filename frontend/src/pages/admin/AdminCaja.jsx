@@ -214,18 +214,22 @@ export default function AdminCaja() {
         notes: closeNotes
       })
 
-      if (diff !== 0) {
+      // El esperado y la diferencia oficiales vienen del servidor (cierre de caja).
+      const serverExpected = Number(closedSession?.expectedCash || 0)
+      const serverDiff = Number(closedSession?.difference || 0)
+
+      if (serverDiff !== 0) {
         if (currentUserRole === 'OWNER') {
           await reconcileCashSession({
             sessionId: closedSession?.id || activeCashSession.id,
             resolutionType: closeResolutionType,
-            amount: Math.abs(diff),
-            reason: closeResolutionReason || (diff < 0 ? `Faltante de turno: -$${Math.abs(diff).toLocaleString()} COP` : `Sobrante de turno: +$${diff.toLocaleString()} COP`),
+            amount: Math.abs(serverDiff),
+            reason: closeResolutionReason || (serverDiff < 0 ? `Faltante de turno: -$${Math.abs(serverDiff).toLocaleString()} COP` : `Sobrante de turno: +$${serverDiff.toLocaleString()} COP`),
             resolvedBy: closeAuthorizedBy || 'Catheryne Ríos (Propietaria)'
           })
           alert('¡Cierre y Auditoría finalizados! Se ha registrado el descuadre de forma inmutable en el Historial.')
         } else {
-          alert(`Caja cerrada con diferencia de ${diff < 0 ? '-' : '+'}$${Math.abs(diff).toLocaleString()} COP. Queda en estado "Pendiente Reconciliación" para revisión de la Propietaria.`)
+          alert(`Caja cerrada con diferencia de ${serverDiff < 0 ? '-' : '+'}$${Math.abs(serverDiff).toLocaleString()} COP. Queda en estado "Pendiente Reconciliación" para revisión de la Propietaria.`)
         }
       } else {
         alert('🎉 ¡Caja Cerrada con éxito! Cuadre perfecto sin diferencias.')

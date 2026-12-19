@@ -3,10 +3,12 @@ import { motion } from 'framer-motion'
 import { CheckCircle2, DollarSign, Calculator, AlertTriangle, CreditCard, Banknote, Smartphone, Share2, Printer, Check, ArrowRight } from 'lucide-react'
 import { FaWhatsapp } from 'react-icons/fa6'
 import { formatCOPInput, parseCOPInput, getLocalDateString } from '../../utils/currencyUtils'
+import { useAdmin } from '../../context/AdminContext'
 import styles from './ConfirmSaleModal.module.css'
 import { backdropClose } from '../../utils/backdropClose'
 
 export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
+  const { currentUserRole } = useAdmin()
   const totalPrice = appointment?.price || 0
   const [paymentMethod, setPaymentMethod] = useState('Efectivo')
   const [cashReceived, setCashReceived] = useState(formatCOPInput(totalPrice))
@@ -24,6 +26,9 @@ export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
   const [commissionAmount, setCommissionAmount] = useState(
     formatCOPInput(Math.round((totalPrice * defaultRate) / 100))
   )
+  // PIN Maestro requerido solo cuando la dueña (OWNER) modifica la comisión manualmente
+  const [ownerPin, setOwnerPin] = useState('')
+  const [showOwnerPin, setShowOwnerPin] = useState(false)
 
   const defaultSupply = appointment?.supplyCost !== undefined && appointment?.supplyCost !== null
     ? appointment.supplyCost
@@ -82,6 +87,16 @@ export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
       return
     }
 
+    // Si la comisión se desvió del porcentaje por defecto, solo la Dueña (OWNER) puede hacerlo y debe validar su PIN Maestro.
+    const defaultComm = Math.round((totalPrice * defaultRate) / 100)
+    const isCommissionOverride = parsedCommAmount !== defaultComm || parsedRate !== defaultRate
+    const isOwner = currentUserRole === 'OWNER'
+    if (isCommissionOverride && (!isOwner || !ownerPin.trim())) {
+      setShowOwnerPin(true)
+      alert('Solo la Dueña puede modificar la comisión manualmente. Ingresa el PIN Maestro para continuar.')
+      return
+    }
+
     const receiptNo = `REC-${Date.now().toString().slice(-6)}`
 
     setIsSubmitting(true)
@@ -99,6 +114,7 @@ export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
         commissionAmount: parsedCommAmount,
         supplyCost: parsedSupplyCost,
         aestheticAmount: esteticaGross,
+        ...(isCommissionOverride ? { ownerPin: ownerPin.trim() } : {}),
       })
 
       // Advance to Step 2: Digital Receipt & WhatsApp Dispatch
@@ -369,6 +385,21 @@ Esperamos verte pronto para seguir realzando tu belleza y bienestar.`
                   onChange={e => setNotes(e.target.value)}
                 />
               </div>
+
+              {showOwnerPin && (
+                <div className={styles.formGroup}>
+                  <label>PIN Maestro de la Dueña (requerido para modificar comisión)</label>
+                  <input
+                    type="text"
+                    placeholder="Ej. 202626"
+                    value={ownerPin}
+                    onChange={e => setOwnerPin(e.target.value)}
+                    maxLength={8}
+                    autoFocus
+                    required
+                  />
+                </div>
+              )}
 
               <div className={styles.modalBtnGroup}>
                 <button type="button" className={styles.cancelBtn} onClick={onClose}>

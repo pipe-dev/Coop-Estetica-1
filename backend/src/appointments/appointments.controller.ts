@@ -106,7 +106,11 @@ export class AppointmentsController {
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Put(':id')
   async updateAppointment(@Param('id') id: string, @Body() body: any) {
-    return this.appointmentsService.updateAppointment(id, body);
+    // El PUT de edición nunca cambia el estado de la cita.
+    // Los cambios de estado solo pasan por PATCH /:id/status, POST /:id/pay y POST /:id/cancel.
+    const { status, ...rest } = body || {};
+    void status;
+    return this.appointmentsService.updateAppointment(id, rest);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -125,6 +129,7 @@ export class AppointmentsController {
       {
         ...body,
         canceledBy: body.canceledBy || req.user?.name || 'Administración',
+        ownerPin: body.ownerPin || body.owner_pin,
       },
       req.user
     );

@@ -220,7 +220,7 @@ export default function AdminHistorial() {
   const totalInflows = filteredEvents.filter(e => e.category === 'sale').reduce((acc, e) => acc + e.amount, 0)
   const totalOutflows = filteredEvents.filter(e => e.category === 'expense').reduce((acc, e) => acc + e.amount, 0)
   const totalSpecialistEarned = isSpecialist 
-    ? filteredEvents.reduce((acc, e) => acc + (e.amount || 0), 0)
+    ? filteredEvents.filter(e => e.category === 'service' && e.isPaidOrDone).reduce((acc, e) => acc + (e.amount || 0), 0)
     : 0
 
   return (

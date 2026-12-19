@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import * as nodemailer from 'nodemailer';
+import * as bcrypt from 'bcryptjs';
 import { sanitizeString, sanitizePhone, sanitizeEmail, escapeHtml } from '../common/utils/sanitizer';
 import { getTodayBogotaStr, getBogotaMinutesNow, parseBogotaDateToDate } from '../common/utils/bogota-date';
 
@@ -859,62 +860,48 @@ export class AppointmentsService {
       paymentMethod?: string;
     }
   ) {
-    const allowedStatuses = ['Reservada', 'En Atención', 'Pagada', 'Cancelada', 'Bloqueado'];
+    // updateStatus solo permite pasar a Reservada o En Atención.
+    // Pagada solo por payAppointment. Cancelada solo por cancelAppointment.
+    // Bloqueado solo por blockSlot.
+    const allowedStatuses = ['Reservada', 'En Atención'];
     if (!allowedStatuses.includes(newStatus)) {
-      throw new BadRequestException('Estado de cita no válido.');
+      throw new BadRequestException('Este endpoint solo permite pasar la cita a "Reservada" o "En Atención". Usa Cobrar o Anular para otros cambios de estado.');
     }
 
-    const app = await this.prisma.appointment.findUnique({ where: { id } });
-    if (!app) throw new NotFoundException('Cita no encontrada.');
+    return this.runTransaction(async (tx) => {
+      const app = await tx.appointment.findUnique({ where: { id } });
+      if (!app) throw new NotFoundException('Cita no encontrada.');
 
-    if (user?.role === 'SPECIALIST') {
-      if (!user.teamMemberId || app.specialistId !== user.teamMemberId) {
-        throw new ForbiddenException('Acceso denegado: No estás autorizada para modificar citas de otra especialista.');
+      if (user?.role === 'SPECIALIST') {
+        if (!user.teamMemberId || app.specialistId !== user.teamMemberId) {
+          throw new ForbiddenException('Acceso denegado: No estás autorizada para modificar citas de otra especialista.');
+        }
+        if (newStatus !== 'En Atención') {
+          throw new ForbiddenException('Las especialistas solo pueden iniciar atención en su turno; los cobros los registra administración.');
+        }
+        if (app.status !== 'Reservada') {
+          throw new BadRequestException(`No es posible iniciar atención sobre una cita en estado "${app.status}".`);
+        }
+        return tx.appointment.update({
+          where: { id },
+          data: { status: 'En Atención' },
+        });
       }
-      if (newStatus !== 'En Atención') {
-        throw new ForbiddenException('Las especialistas solo pueden iniciar atención en su turno; los cobros los registra administración.');
+
+      if (app.status === 'Pagada' || app.status === 'Cancelada' || app.status === 'Bloqueado') {
+        throw new BadRequestException(`No es posible cambiar el estado de una cita que ya está "${app.status}".`);
       }
-      if (app.status !== 'Reservada') {
-        throw new BadRequestException(`No es posible iniciar atención sobre una cita en estado "${app.status}".`);
-      }
-      return this.prisma.appointment.update({
-        where: { id },
-        data: { status: 'En Atención' },
+
+      // Cambio de estado atómico: condición sobre el estado actual evita carreras concurrentes.
+      const updated = await tx.appointment.updateMany({
+        where: { id, status: app.status },
+        data: { status: newStatus },
       });
-    }
+      if (updated.count === 0) {
+        throw new BadRequestException('La cita cambió de estado en otro proceso. Intenta de nuevo.');
+      }
 
-    if (['Pagada', 'Cancelada', 'Bloqueado'].includes(app.status)) {
-      throw new BadRequestException(`No es posible cambiar el estado de una cita que ya está "${app.status}".`);
-    }
-
-    const dataToUpdate: any = { status: newStatus };
-    if (extraData?.commissionAmount !== undefined && extraData.commissionAmount !== null) {
-      const val = Number(extraData.commissionAmount);
-      if (!Number.isFinite(val) || val < 0) throw new BadRequestException('Comisión inválida.');
-      dataToUpdate.commissionAmount = val;
-    }
-    if (extraData?.commissionRate !== undefined && extraData.commissionRate !== null) {
-      const val = Number(extraData.commissionRate);
-      if (!Number.isFinite(val) || val < 0 || val > 100) throw new BadRequestException('Porcentaje de comisión inválido (0-100).');
-      dataToUpdate.commissionRate = val;
-    }
-    if (extraData?.supplyCost !== undefined && extraData.supplyCost !== null) {
-      const val = Number(extraData.supplyCost);
-      if (!Number.isFinite(val) || val < 0) throw new BadRequestException('Costo de insumo inválido.');
-      dataToUpdate.supplyCost = val;
-    }
-    if (extraData?.aestheticAmount !== undefined && extraData.aestheticAmount !== null) {
-      const val = Number(extraData.aestheticAmount);
-      if (!Number.isFinite(val) || val < 0) throw new BadRequestException('Monto para estética inválido.');
-      dataToUpdate.aestheticAmount = val;
-    }
-    if (extraData?.paymentMethod) {
-      dataToUpdate.paymentMethod = sanitizeString(String(extraData.paymentMethod), 60);
-    }
-
-    return this.prisma.appointment.update({
-      where: { id },
-      data: dataToUpdate,
+      return tx.appointment.findUnique({ where: { id } });
     });
   }
 
@@ -928,6 +915,8 @@ export class AppointmentsService {
       supplyCost?: number;
       aestheticAmount?: number;
       notes?: string;
+      ownerPin?: string;
+      owner_pin?: string;
     },
     user?: any,
   ) {
@@ -954,13 +943,25 @@ export class AppointmentsService {
           }
         }
 
-        const totalPrice = data.totalPrice !== undefined && data.totalPrice !== null
-          ? Number(data.totalPrice)
-          : Number(app.price || 0);
-        if (!Number.isFinite(totalPrice) || totalPrice < 0) {
-          throw new BadRequestException('El valor total a cobrar debe ser un número válido mayor o igual a 0.');
+        // Exigir caja abierta para que el ingreso quede dentro de un arqueo.
+        let activeSession: any = null;
+        if (typeof tx.cashSession?.findFirst === 'function') {
+          activeSession = await tx.cashSession.findFirst({
+            where: { status: 'Abierta' },
+            orderBy: { openedAt: 'desc' },
+          });
+        }
+        if (!activeSession) {
+          throw new BadRequestException('Abre caja antes de cobrar. No hay un turno de caja abierto.');
         }
 
+        // El precio a cobrar es el congelado en la cita. El cliente no puede inventar un total distinto.
+        const totalPrice = Number(app.price || 0);
+        if (!Number.isFinite(totalPrice) || totalPrice < 0) {
+          throw new BadRequestException('El valor de la cita no es válido.');
+        }
+
+        // Costo de insumos: del dato enviado si es válido, si no del appointment.
         const supplyCost = data.supplyCost !== undefined && data.supplyCost !== null
           ? Number(data.supplyCost)
           : Number(app.supplyCost || 0);
@@ -968,6 +969,8 @@ export class AppointmentsService {
           throw new BadRequestException('El costo de insumos no puede ser negativo.');
         }
 
+        // Comisión: se calcula en el servidor con la tasa congelada.
+        // Solo la Propietaria (OWNER) puede hacer override manual de comisión (exige PIN, validado en el guard).
         const commissionRate = data.commissionRate !== undefined && data.commissionRate !== null
           ? Number(data.commissionRate)
           : Number(app.commissionRate || 0);
@@ -975,19 +978,36 @@ export class AppointmentsService {
           throw new BadRequestException('El porcentaje de comisión debe estar entre 0 y 100.');
         }
 
-        const commissionAmount = data.commissionAmount !== undefined && data.commissionAmount !== null
-          ? Number(data.commissionAmount)
-          : Number(app.commissionAmount || 0);
-        if (!Number.isFinite(commissionAmount) || commissionAmount < 0 || commissionAmount > totalPrice) {
-          throw new BadRequestException('La comisión no puede ser negativa ni superar el valor cobrado.');
+        let commissionAmount: number;
+        const isOwnerOverride = user?.role === 'OWNER' && data.commissionAmount !== undefined && data.commissionAmount !== null;
+        if (isOwnerOverride) {
+          // El override manual de comisión exige el PIN Maestro de la Propietaria.
+          const ownerPin = data.ownerPin || data.owner_pin;
+          if (!ownerPin) {
+            throw new BadRequestException('Se requiere el PIN Maestro de la Propietaria para modificar la comisión manualmente.');
+          }
+          const config = await tx.businessConfig.findUnique({ where: { id: 'singleton' } });
+          const masterPinHash = config?.masterPinHash;
+          const masterPinPlain = config?.masterPin;
+          let pinOk = false;
+          if (masterPinHash) {
+            pinOk = await bcrypt.compare(String(ownerPin).trim(), masterPinHash);
+          } else if (masterPinPlain) {
+            pinOk = String(ownerPin).trim() === masterPinPlain;
+          }
+          if (!pinOk) {
+            throw new ForbiddenException('El PIN Maestro suministrado es incorrecto.');
+          }
+
+          commissionAmount = Number(data.commissionAmount);
+          if (!Number.isFinite(commissionAmount) || commissionAmount < 0 || commissionAmount > totalPrice) {
+            throw new BadRequestException('La comisión manual no puede ser negativa ni superar el valor cobrado.');
+          }
+        } else {
+          commissionAmount = Math.round((totalPrice * commissionRate) / 100);
         }
 
-        const aestheticAmount = data.aestheticAmount !== undefined && data.aestheticAmount !== null
-          ? Number(data.aestheticAmount)
-          : Math.max(0, totalPrice - commissionAmount);
-        if (!Number.isFinite(aestheticAmount) || aestheticAmount < 0) {
-          throw new BadRequestException('El margen de la estética no puede ser negativo.');
-        }
+        const aestheticAmount = Math.max(0, totalPrice - commissionAmount);
 
         const paymentMethod = sanitizeString(data.paymentMethod || 'Efectivo', 60) || 'Efectivo';
 
@@ -1004,35 +1024,24 @@ export class AppointmentsService {
           },
         });
 
-        let transaction: any = null;
-        if (typeof tx.transaction?.create === 'function') {
-          let activeSession: any = null;
-          if (typeof tx.cashSession?.findFirst === 'function') {
-            activeSession = await tx.cashSession.findFirst({
-              where: { status: 'Abierta' },
-              orderBy: { openedAt: 'desc' },
-            });
-          }
+        const baseDesc = data.notes
+          ? `${app.serviceName} - ${app.clientName} (${data.notes})`
+          : `Cobro Servicio: ${app.serviceName} - ${app.clientName}`;
 
-          const baseDesc = data.notes
-            ? `${app.serviceName} - ${app.clientName} (${data.notes})`
-            : `Cobro Servicio: ${app.serviceName} - ${app.clientName}`;
-
-          transaction = await tx.transaction.create({
-            data: {
-              sessionId: activeSession?.id || null,
-              appointmentId: id,
-              type: 'Ingreso',
-              category: 'Servicio Estético',
-              amount: totalPrice,
-              paymentMethod,
-              description: sanitizeString(baseDesc, 250),
-              specialistId: app.specialistId || null,
-              specialistName: app.specialistName || null,
-              date: new Date(),
-            },
-          });
-        }
+        const transaction = await tx.transaction.create({
+          data: {
+            sessionId: activeSession.id,
+            appointmentId: id,
+            type: 'Ingreso',
+            category: 'Servicio Estético',
+            amount: totalPrice,
+            paymentMethod,
+            description: sanitizeString(baseDesc, 250),
+            specialistId: app.specialistId || null,
+            specialistName: app.specialistName || null,
+            date: new Date(),
+          },
+        });
 
         return {
           ...updatedAppointment,
@@ -1130,8 +1139,13 @@ export class AppointmentsService {
         throw new BadRequestException('Usa el botón "Cobrar Venta" en Caja/Agenda para cobrar y marcar la cita como Pagada.');
       }
 
-      if (exists.status === 'Pagada' && data.price !== undefined && Number(data.price) !== exists.price) {
-        throw new BadRequestException('No es posible modificar el valor de una cita que ya fue cobrada.');
+      // Una cita pagada no permite cambiar ninguno de sus campos contables ni de agenda.
+      if (exists.status === 'Pagada') {
+        const forbiddenFields = ['price', 'specialistId', 'serviceId', 'serviceIds', 'date', 'time', 'duration', 'commissionAmount', 'commissionRate', 'supplyCost', 'aestheticAmount', 'paymentMethod'];
+        const touched = forbiddenFields.filter((f) => data[f] !== undefined);
+        if (touched.length > 0) {
+          throw new BadRequestException(`No se pueden modificar ${touched.join(', ')} de una cita ya cobrada.`);
+        }
       }
 
       const cleanDate = data.date !== undefined ? this.assertValidDateStr(data.date) : exists.date;
@@ -1266,7 +1280,7 @@ export class AppointmentsService {
     });
   }
 
-  async cancelAppointment(id: string, cancelData: { reason?: string; details?: string; canceledBy?: string }, user?: any) {
+  async cancelAppointment(id: string, cancelData: { reason?: string; details?: string; canceledBy?: string; ownerPin?: string; owner_pin?: string }, user?: any) {
     return this.runTransaction(async (tx) => {
       const app = await tx.appointment.findUnique({ where: { id } });
       if (!app) throw new NotFoundException('Cita no encontrada.');
@@ -1279,8 +1293,95 @@ export class AppointmentsService {
         throw new BadRequestException('Esta cita ya se encuentra cancelada.');
       }
 
-      if (app.status === 'Pagada' && user?.role && user.role !== 'OWNER') {
-        throw new ForbiddenException('Solo la Propietaria (OWNER) puede anular una cita ya cobrada.');
+      // Anular cita pagada requiere OWNER + PIN Maestro y crea un contra-asiento (no se borra el cobro).
+      if (app.status === 'Pagada') {
+        if (user?.role !== 'OWNER') {
+          throw new ForbiddenException('Solo la Propietaria (OWNER) puede anular una cita ya cobrada.');
+        }
+
+        const ownerPin = cancelData.ownerPin || cancelData.owner_pin;
+        if (!ownerPin) {
+          throw new BadRequestException('Se requiere el PIN Maestro de la Propietaria para anular una cita ya cobrada.');
+        }
+        const config = await tx.businessConfig.findUnique({ where: { id: 'singleton' } });
+        const masterPinHash = config?.masterPinHash;
+        const masterPinPlain = config?.masterPin;
+        let pinOk = false;
+        if (masterPinHash) {
+          pinOk = await bcrypt.compare(String(ownerPin).trim(), masterPinHash);
+        } else if (masterPinPlain) {
+          pinOk = String(ownerPin).trim() === masterPinPlain;
+        }
+        if (!pinOk) {
+          throw new ForbiddenException('El PIN Maestro suministrado es incorrecto.');
+        }
+
+        // No permitir anular si la sesión de caja ya cerró (el arqueo quedaría descuadrado sin rastro).
+        const activeSession = await tx.cashSession.findFirst({
+          where: { status: 'Abierta' },
+          orderBy: { openedAt: 'desc' },
+        });
+        const linkedTx = await tx.transaction.findUnique({ where: { appointmentId: id } });
+        if (linkedTx && linkedTx.sessionId) {
+          const session = await tx.cashSession.findUnique({ where: { id: linkedTx.sessionId } });
+          if (session && session.status === 'Cerrada') {
+            throw new BadRequestException('No se puede anular esta cita: el turno de caja donde se cobró ya está cerrado. Contacta a la Propietaria para un ajuste manual.');
+          }
+        }
+
+        const updated = await tx.appointment.update({
+          where: { id },
+          data: {
+            status: 'Cancelada',
+            cancelReason: sanitizeString(cancelData.reason || 'Anulación de Cita Pagada', 120),
+            cancelDetails: sanitizeString(cancelData.details || '', 300),
+            canceledBy: sanitizeString(cancelData.canceledBy || user?.name || 'Propietaria', 100),
+            canceledAt: new Date(),
+          },
+        });
+
+        // Contra-asiento: movimiento de Egreso que referencia al cobro original.
+        if (linkedTx && typeof tx.transaction?.create === 'function' && activeSession) {
+          await tx.transaction.create({
+            data: {
+              sessionId: activeSession.id,
+              type: 'Egreso',
+              category: 'Anulación de Servicio',
+              amount: Number(linkedTx.amount || app.price || 0),
+              paymentMethod: linkedTx.paymentMethod || 'Efectivo',
+              description: sanitizeString(
+                `ANULACIÓN contra-asiento de cita ${app.id}: ${app.serviceName} - ${app.clientName}. Motivo: ${cancelData.reason || 'Sin motivo'}`,
+                250,
+              ),
+              specialistId: app.specialistId || null,
+              specialistName: app.specialistName || null,
+              appointmentId: id,
+              date: new Date(),
+            },
+          });
+        }
+
+        if (typeof tx.securityAuditLog?.create === 'function') {
+          await tx.securityAuditLog.create({
+            data: {
+              userId: user?.id || null,
+              userRole: user?.role || null,
+              action: 'APPOINTMENT_VOIDED',
+              details: JSON.stringify({
+                appointmentId: app.id,
+                clientName: app.clientName,
+                serviceName: app.serviceName,
+                price: app.price,
+                reversedTransactionId: linkedTx?.id || null,
+                reason: cancelData.reason || 'Anulación Administrativa',
+                canceledBy: cancelData.canceledBy || user?.name || 'OWNER',
+              }),
+              ipAddress: undefined,
+            },
+          });
+        }
+
+        return updated;
       }
 
       const updated = await tx.appointment.update({
@@ -1294,26 +1395,19 @@ export class AppointmentsService {
         },
       });
 
-      if (typeof tx.transaction?.findUnique === 'function') {
-        const linkedTx = await tx.transaction.findUnique({ where: { appointmentId: id } });
-        if (linkedTx && typeof tx.transaction?.delete === 'function') {
-          await tx.transaction.delete({ where: { id: linkedTx.id } });
-        }
-      }
-
-      if (app.status === 'Pagada' && typeof tx.securityAuditLog?.create === 'function') {
+      if (typeof tx.securityAuditLog?.create === 'function') {
         await tx.securityAuditLog.create({
           data: {
             userId: user?.id || null,
             userRole: user?.role || null,
-            action: 'APPOINTMENT_VOIDED',
+            action: 'APPOINTMENT_CANCELLED',
             details: JSON.stringify({
               appointmentId: app.id,
               clientName: app.clientName,
               serviceName: app.serviceName,
               price: app.price,
-              reason: cancelData.reason || 'Anulación Administrativa',
-              canceledBy: cancelData.canceledBy || user?.name || 'OWNER',
+              reason: cancelData.reason || 'Cancelación',
+              canceledBy: cancelData.canceledBy || user?.name || 'Administración',
             }),
           },
         });

@@ -4,6 +4,7 @@ import { ServicesService } from './services.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { OwnerPinGuard } from '../common/guards/owner-pin.guard';
 
 @Controller('api')
 export class ServicesController {
@@ -72,7 +73,7 @@ export class ServicesController {
     return this.servicesService.createService(body);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, OwnerPinGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Put('admin/services/:id')
   async updateService(@Param('id') id: string, @Body() body: any) {

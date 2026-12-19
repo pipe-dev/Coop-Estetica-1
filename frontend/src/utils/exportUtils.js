@@ -4,11 +4,16 @@
  * 'ñ', and Colombian peso formatting in Microsoft Excel, Google Sheets and Numbers.
  */
 
-// Helper to escape values for RFC 4180 compliant CSV
+// Helper to escape values for RFC 4180 compliant CSV.
+// Previene inyección de fórmulas en Excel: valores que empiezan por =, +, -, @, tab o retorno
+// se anteponen con una comilla simple para que se traten como texto.
 function escapeCSVValue(val) {
   if (val === null || val === undefined) return '""'
-  const stringVal = String(val)
-  // If value contains comma, double quote, or newline, wrap in quotes and escape quotes
+  let stringVal = String(val)
+  // Fórmula inyección guard
+  if (/^[=+\-@\t\r]/.test(stringVal)) {
+    stringVal = `'${stringVal}`
+  }
   if (stringVal.includes(',') || stringVal.includes('"') || stringVal.includes('\n') || stringVal.includes(';')) {
     return `"${stringVal.replace(/"/g, '""')}"`
   }
@@ -71,18 +76,18 @@ export function exportCajaTransactions(transactions, periodLabel = 'General') {
     t.description || '',
     t.category || 'General',
     t.paymentMethod || 'Efectivo',
-    Number(t.amount || 0).toLocaleString('es-CO')
+    t.type === 'Egreso' ? -(Number(t.amount || 0)) : (Number(t.amount || 0))
   ])
 
-  // Summary row
+  // Summary row (valores numéricos crudos, Excel los suma directamente)
   const totalIn = transactions.filter(t => t.type === 'Ingreso').reduce((a, b) => a + Number(b.amount || 0), 0)
   const totalOut = transactions.filter(t => t.type === 'Egreso').reduce((a, b) => a + Number(b.amount || 0), 0)
   const net = totalIn - totalOut
 
-  rows.push(['---', '---', '---', '---', '---', '---', '---'])
-  rows.push(['TOTALES', '', 'INGRESOS TOTALES', '', '', '', `$${totalIn.toLocaleString('es-CO')} COP`])
-  rows.push(['TOTALES', '', 'EGRESOS TOTALES', '', '', '', `$${totalOut.toLocaleString('es-CO')} COP`])
-  rows.push(['TOTALES', '', 'BALANCE NETO', '', '', '', `$${net.toLocaleString('es-CO')} COP`])
+  rows.push(['---', '---', '---', '---', '---', '---', ''])
+  rows.push(['TOTALES', '', 'INGRESOS TOTALES', '', '', '', totalIn])
+  rows.push(['TOTALES', '', 'EGRESOS TOTALES', '', '', '', -totalOut])
+  rows.push(['TOTALES', '', 'BALANCE NETO', '', '', '', net])
 
   const dateStamp = new Date().toISOString().split('T')[0]
   downloadCSV({
@@ -170,9 +175,10 @@ export function exportClientsDirectory(clients, appointments = []) {
 }
 
 /**
- * Export Formatter: Nómina & Comisiones de Especialistas
+ * Export Formatter: Nómina & Comisiones de Especialistas.
+ * Usa la comisión real congelada en cada cita y descuenta anticipos registrados.
  */
-export function exportPayrollReport(teamMembers, appointments = []) {
+export function exportPayrollReport(teamMembers, appointments = [], transactions = []) {
   const headers = [
     'ID Especialista',
     'Nombre Completo',
@@ -180,16 +186,24 @@ export function exportPayrollReport(teamMembers, appointments = []) {
     '% Comisión Asignado',
     'Citas Pagadas Atendidas',
     'Total Facturado Bruto ($ COP)',
+    'Comisión Real ($ COP)',
+    'Anticipos Descontados ($ COP)',
     'Pago Neto Nómina ($ COP)',
     'Retención Estética ($ COP)'
   ]
 
   const rows = teamMembers.map(m => {
-    const validApps = appointments.filter(a => a.specialistId === m.id && (a.status === 'Pagada' || a.status === 'Finalizada'))
+    const validApps = appointments.filter(a => a.specialistId === m.id && a.status === 'Pagada')
     const totalGenerated = validApps.reduce((acc, a) => acc + (Number(a.price) || 0), 0)
-    const rate = Number(m.commissionRate) || 40
-    const commissionAmount = Math.round((totalGenerated * rate) / 100)
-    const salonRetention = totalGenerated - commissionAmount
+    const rate = Number(m.commissionRate) || 0
+    // Comisión real congelada en la cita (no tasa fija)
+    const commissionReal = validApps.reduce((acc, a) => acc + (Number(a.commissionAmount) || 0), 0)
+    // Anticipos de este especialista (transacciones de categoría Anticipo Especialista)
+    const advances = transactions
+      .filter(t => t.specialistId === m.id && t.category === 'Anticipo Especialista')
+      .reduce((acc, t) => acc + (Number(t.amount) || 0), 0)
+    const netPay = Math.max(0, commissionReal - advances)
+    const salonRetention = Math.max(0, totalGenerated - commissionReal)
 
     return [
       m.id || 'N/A',
@@ -197,9 +211,11 @@ export function exportPayrollReport(teamMembers, appointments = []) {
       m.role || '',
       `${rate}%`,
       validApps.length,
-      `$${totalGenerated.toLocaleString('es-CO')} COP`,
-      `$${commissionAmount.toLocaleString('es-CO')} COP`,
-      `$${salonRetention.toLocaleString('es-CO')} COP`
+      totalGenerated,
+      commissionReal,
+      -advances,
+      netPay,
+      salonRetention
     ]
   })
 
@@ -253,7 +269,7 @@ export function exportProductsInventory(products) {
  * Export Formatter: Historial de Servicios & Honorarios de Especialista
  */
 export function exportSpecialistHistory(appointments, specialist) {
-  const specRate = specialist?.commissionRate || 40
+  const specRate = specialist?.commissionRate || 0
   const headers = [
     'ID Cita',
     'Fecha',
@@ -264,10 +280,13 @@ export function exportSpecialistHistory(appointments, specialist) {
     'Estado',
     'Valor Servicio ($ COP)',
     'Porcentaje Comisión (%)',
-    'Ganancia Neta ($ COP)'
+    'Comisión Real ($ COP)'
   ]
 
-  const rows = appointments.map(a => {
+  // Solo citas pagadas cuentan como ganado
+  const paidApps = appointments.filter(a => a.status === 'Pagada')
+
+  const rows = paidApps.map(a => {
     const net = a.commissionAmount !== undefined ? a.commissionAmount : Math.round((Number(a.price || 0) * specRate) / 100)
     return [
       a.id || '',
@@ -277,19 +296,19 @@ export function exportSpecialistHistory(appointments, specialist) {
       a.clientPhone || '',
       a.serviceName || '',
       a.status || '',
-      `$${Number(a.price || 0).toLocaleString('es-CO')} COP`,
-      `${specRate}%`,
-      `$${Number(net).toLocaleString('es-CO')} COP`
+      Number(a.price || 0),
+      specRate,
+      net
     ]
   })
 
-  const totalNet = appointments.reduce((acc, a) => {
+  const totalNet = paidApps.reduce((acc, a) => {
     const net = a.commissionAmount !== undefined ? a.commissionAmount : Math.round((Number(a.price || 0) * specRate) / 100)
     return acc + net
   }, 0)
 
-  rows.push(['---', '---', '---', '---', '---', '---', '---', '---', '---', '---'])
-  rows.push(['TOTALES', '', '', '', '', `${appointments.length} Servicios`, '', '', 'TOTAL GANADO', `$${totalNet.toLocaleString('es-CO')} COP`])
+  rows.push(['---', '---', '---', '---', '---', '---', '---', '', '', ''])
+  rows.push(['TOTALES', '', '', '', '', `${paidApps.length} Servicios Pagadas`, '', '', 'TOTAL GANADO', totalNet])
 
   const dateStamp = new Date().toISOString().split('T')[0]
   const specName = (specialist?.name || 'Especialista').replace(/\s+/g, '_')
