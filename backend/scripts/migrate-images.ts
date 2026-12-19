@@ -18,8 +18,8 @@ const prisma = new PrismaClient();
 
 const RUN = process.argv.includes('--run');
 const LIMIT = Number((process.argv.find((a) => a.startsWith('--limit=')) || '').split('=')[1]) || Infinity;
-const CONCURRENCY = 3;
-const GAP_MS = 700;
+const CONCURRENCY = 2;
+const GAP_MS = 1000;
 const MAX_ATTEMPTS = 5;
 
 const CLOUD = process.env.CLOUDINARY_CLOUD_NAME;
