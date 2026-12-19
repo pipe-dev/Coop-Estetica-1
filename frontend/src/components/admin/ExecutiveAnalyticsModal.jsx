@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, TrendingUp, TrendingDown, DollarSign, Wallet, PieChart as PieIcon, ShieldCheck, Calendar, CreditCard, Banknote, Smartphone } from 'lucide-react'
 import { formatCOP, getLocalDateString, toBogotaDateString } from '../../utils/currencyUtils'
@@ -29,6 +29,12 @@ export default function ExecutiveAnalyticsModal({ cardType, onClose, transaction
   }
 
   const [activePeriod, setActivePeriod] = useState(initialPeriod)
+
+  // Sincronizar el período activo cuando cambia el tipo de tarjeta (cardType),
+  // para que el modal siempre abra con el período correcto según el botón que se pulsó.
+  useEffect(() => {
+    setActivePeriod(initialPeriod)
+  }, [cardType, initialPeriod])
 
   if (!cardType) return null
 
