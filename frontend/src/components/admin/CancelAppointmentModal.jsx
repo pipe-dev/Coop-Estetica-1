@@ -6,25 +6,38 @@ import styles from './CancelAppointmentModal.module.css'
 import { backdropClose } from '../../utils/backdropClose'
 
 export default function CancelAppointmentModal({ appointment, onClose }) {
-  const { teamMembers = [], cancelAppointment } = useAdmin()
+  const { teamMembers = [], cancelAppointment, currentUserRole } = useAdmin()
 
   const [reason, setReason] = useState('Clienta canceló con anticipación')
   const [details, setDetails] = useState('')
   const [responsibleName, setResponsibleName] = useState(teamMembers[0]?.name || 'Administración')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  // PIN Maestro requerido solo cuando se anula una cita ya pagada (contra-asiento)
+  const [ownerPin, setOwnerPin] = useState('')
+  const [showOwnerPin, setShowOwnerPin] = useState(false)
 
   if (!appointment) return null
+
+  const isPaid = appointment.status === 'Pagada'
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!reason || isSubmitting) return
+
+    // Si la cita está pagada, la dueña debe autenticar con PIN Maestro para crear el contra-asiento.
+    if (isPaid && (!currentUserRole === 'OWNER' || !ownerPin.trim())) {
+      setShowOwnerPin(true)
+      alert('Esta cita ya fue pagada. Solo la Dueña puede anularla generando un contra-asiento. Ingresa el PIN Maestro.')
+      return
+    }
 
     setIsSubmitting(true)
     try {
       await cancelAppointment(appointment.id, {
         reason,
         details: details.trim(),
-        responsibleName
+        responsibleName,
+        ...(ownerPin.trim() ? { ownerPin: ownerPin.trim() } : {}),
       })
 
       alert(`¡Cita de "${appointment.clientName}" anulada correctamente! Se ha registrado el evento de auditoría en el Historial.`)
@@ -128,6 +141,24 @@ export default function CancelAppointmentModal({ appointment, onClose }) {
                   onChange={e => setDetails(e.target.value)}
                 />
               </div>
+
+              {isPaid && (
+                <div className={styles.formGroup}>
+                  <label>PIN Maestro de la Dueña (requerido para anular cita pagada y generar contra-asiento)</label>
+                  <input
+                    type="text"
+                    placeholder="Ej. 202626"
+                    value={ownerPin}
+                    onChange={e => setOwnerPin(e.target.value)}
+                    maxLength={8}
+                    autoFocus
+                    required
+                  />
+                  <span style={{ fontSize: '0.75rem', color: '#b45309', display: 'block', marginTop: '4px' }}>
+                    Solo la Dueña (OWNER) puede anular citas ya pagadas. Se genera un contra-asiento de "Anulación de Servicio".
+                  </span>
+                </div>
+              )}
             </form>
           </div>
 

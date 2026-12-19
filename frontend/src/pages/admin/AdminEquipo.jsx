@@ -24,6 +24,12 @@ export default function AdminEquipo() {
   const [commissionRate, setCommissionRate] = useState(40)
   const [color, setColor] = useState('#D4AF37')
 
+  // Modal para editar comisión con PIN Maestro (PUT de equipo requiere ownerPin)
+  const [showCommissionPinModal, setShowCommissionPinModal] = useState(false)
+  const [commissionEditMember, setCommissionEditMember] = useState(null)
+  const [commissionNewRate, setCommissionNewRate] = useState('')
+  const [commissionOwnerPin, setCommissionOwnerPin] = useState('')
+
   // Calculate PENDING commissions per specialist excluding settled periods & deducting recent advances
   const calculateCommissionForMember = (memberId, rate = 40) => {
     const memberPayrolls = payrollRecords

@@ -632,8 +632,8 @@ export function AdminProvider({ children }) {
     return saved
   }
 
-  const updateTeamMember = async (id, updated) => {
-    const saved = await api.updateTeamMember(id, updated)
+  const updateTeamMember = async (id, updated, ownerPin) => {
+    const saved = await api.updateTeamMember(id, updated, ownerPin)
     setTeamMembers(prev => prev.map(m => m.id === id ? { ...m, ...(saved || updated) } : m))
     return saved
   }
@@ -788,11 +788,11 @@ export function AdminProvider({ children }) {
     return saved
   }
 
-  const cancelAppointment = async (id, { reason, details, responsibleName }) => {
+  const cancelAppointment = async (id, { reason, details, responsibleName, ownerPin }) => {
     const targetApp = appointments.find(a => a.id === id)
     if (!targetApp) throw new Error('Cita no encontrada')
 
-    const saved = await api.cancelAppointment(id, { reason, details, canceledBy: responsibleName })
+    const saved = await api.cancelAppointment(id, { reason, details, canceledBy: responsibleName, ownerPin })
     const nowStr = getLocalDateTimeString()
 
     setAppointments(prev => prev.map(a =>
@@ -809,18 +809,9 @@ export function AdminProvider({ children }) {
         : a
     ))
 
-    setTransactions(prev => prev.filter(t => t.appointmentId !== id))
-
-    const auditRecord = {
-      id: `rec-cancel-${Date.now()}`,
-      sessionId: 'appointment-audit',
-      resolutionType: 'Anulación de Cita',
-      amount: targetApp.price || 0,
-      reason: `Cita anulada: ${targetApp.serviceName} ($${(targetApp.price || 0).toLocaleString()} COP) de ${targetApp.clientName}. Motivo: ${reason}${details ? ` - Detalle: ${details}` : ''}`,
-      resolvedBy: responsibleName || 'Administración',
-      resolvedAt: nowStr
-    }
-    setReconciliations(prev => [auditRecord, ...prev])
+    // Nota: no se borra la transacción local ni se escribe en localStorage 'reconciliations'.
+    // El backend crea el contra-asiento ('Anulación de Servicio') y el registro de auditoría
+    // inmutable. refreshData() trae la verdad de PostgreSQL.
     refreshData()
     return saved
   }

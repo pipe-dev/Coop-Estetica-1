@@ -273,10 +273,10 @@ export const api = {
     return parseApiJsonOrThrow(res, 'Error al crear servicio')
   },
 
-  async updateService(id, data) {
+  async updateService(id, data, ownerPin) {
     const res = await authFetch(`${API_BASE_URL}/admin/services/${id}`, {
       method: 'PUT',
-      body: JSON.stringify(data),
+      body: JSON.stringify({ ...data, ...(ownerPin ? { ownerPin } : {}) }),
     })
     return parseApiJsonOrThrow(res, 'Error al actualizar servicio')
   },
@@ -378,10 +378,10 @@ export const api = {
     return parseApiJsonOrThrow(res, 'Error al crear especialista')
   },
 
-  async updateTeamMember(id, data) {
+  async updateTeamMember(id, data, ownerPin) {
     const res = await authFetch(`${API_BASE_URL}/admin/team/${id}`, {
       method: 'PUT',
-      body: JSON.stringify(data),
+      body: JSON.stringify({ ...data, ...(ownerPin ? { ownerPin } : {}) }),
     })
     return parseApiJsonOrThrow(res, 'Error al actualizar especialista')
   },

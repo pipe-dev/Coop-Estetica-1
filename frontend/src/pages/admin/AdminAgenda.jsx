@@ -205,6 +205,7 @@ export default function AdminAgenda() {
     e.preventDefault()
     if (!editingAppointment) return
 
+    const isPaid = editingAppointment.status === 'Pagada'
     const sObj = servicesList.find(s => s.id === editServiceId)
     const mObj = teamMembers.find(m => m.id === editSpecialistId)
 
@@ -214,7 +215,8 @@ export default function AdminAgenda() {
         clientPhone: editClientPhone,
         serviceId: editServiceId,
         serviceName: sObj?.name || editingAppointment.serviceName,
-        price: sObj?.price || editingAppointment.price,
+        // En citas ya pagadas el precio queda congelado (el backend también lo bloquea).
+        price: isPaid ? editingAppointment.price : (sObj?.price || editingAppointment.price),
         specialistId: editSpecialistId,
         specialistName: mObj?.name || editingAppointment.specialistName,
         date: editDate,
@@ -368,7 +370,7 @@ export default function AdminAgenda() {
     }
   }
 
-  const handleConfirmSale = async ({ appointmentId, paymentMethod, totalPrice, notes, commissionRate, commissionAmount, supplyCost, aestheticAmount }) => {
+  const handleConfirmSale = async ({ appointmentId, paymentMethod, totalPrice, notes, commissionRate, commissionAmount, supplyCost, aestheticAmount, ownerPin }) => {
     await payAppointment(appointmentId, {
       paymentMethod,
       totalPrice,
@@ -377,6 +379,7 @@ export default function AdminAgenda() {
       commissionAmount,
       supplyCost: supplyCost || 0,
       aestheticAmount: aestheticAmount !== undefined ? aestheticAmount : (totalPrice - commissionAmount),
+      ...(ownerPin ? { ownerPin } : {}),
     })
   }
 
