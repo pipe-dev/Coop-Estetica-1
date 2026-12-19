@@ -1,13 +1,17 @@
-import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, Request, UseGuards, ForbiddenException } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, Request, UseGuards, ForbiddenException, Headers } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AppointmentsService } from './appointments.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { IdempotencyService } from '../idempotency/idempotency.service';
 
 @Controller('api/appointments')
 export class AppointmentsController {
-  constructor(private readonly appointmentsService: AppointmentsService) {}
+  constructor(
+    private readonly appointmentsService: AppointmentsService,
+    private readonly idempotency: IdempotencyService,
+  ) {}
 
   private ensureAppointmentsAccess(req: any) {
     if (req.user?.role === 'ADMIN_PRODUCTOS') {
@@ -75,10 +79,27 @@ export class AppointmentsController {
   @Post(':id/pay')
   async payAppointment(
     @Param('id') id: string,
-    @Body() body: { paymentMethod?: string; totalPrice?: number; commissionRate?: number; commissionAmount?: number; supplyCost?: number; aestheticAmount?: number; notes?: string },
+    @Body() body: { paymentMethod?: string; totalPrice?: number; commissionRate?: number; commissionAmount?: number; supplyCost?: number; aestheticAmount?: number; notes?: string; idempotencyKey?: string },
     @Request() req: any,
+    @Headers('idempotency-key') idempotencyKeyHeader?: string,
   ) {
-    return this.appointmentsService.payAppointment(id, body, req.user);
+    const key = body.idempotencyKey || idempotencyKeyHeader;
+    const endpoint = `/api/appointments/${id}/pay`;
+
+    if (key) {
+      const cached = await this.idempotency.check(key, endpoint, 'POST', req.user?.id);
+      if (cached) {
+        return cached.body;
+      }
+    }
+
+    const result = await this.appointmentsService.payAppointment(id, body, req.user);
+
+    if (key) {
+      await this.idempotency.complete(key, endpoint, 'POST', 200, result, req.user?.id);
+    }
+
+    return result;
   }
 
   @UseGuards(JwtAuthGuard)
@@ -122,9 +143,19 @@ export class AppointmentsController {
 
   @UseGuards(JwtAuthGuard)
   @Post(':id/cancel')
-  async cancelAppointment(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+  async cancelAppointment(@Param('id') id: string, @Body() body: any, @Request() req: any, @Headers('idempotency-key') idempotencyKeyHeader?: string) {
     this.ensureAppointmentsAccess(req);
-    return this.appointmentsService.cancelAppointment(
+    const key = body.idempotencyKey || idempotencyKeyHeader;
+    const endpoint = `/api/appointments/${id}/cancel`;
+
+    if (key) {
+      const cached = await this.idempotency.check(key, endpoint, 'POST', req.user?.id);
+      if (cached) {
+        return cached.body;
+      }
+    }
+
+    const result = await this.appointmentsService.cancelAppointment(
       id,
       {
         ...body,
@@ -133,5 +164,11 @@ export class AppointmentsController {
       },
       req.user
     );
+
+    if (key) {
+      await this.idempotency.complete(key, endpoint, 'POST', 200, result, req.user?.id);
+    }
+
+    return result;
   }
 }

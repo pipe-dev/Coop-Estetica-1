@@ -151,6 +151,7 @@ export class AppointmentsService {
         date: cleanDate,
         status: { notIn: ['Cancelada'] },
         specialistId: { in: targetSpecialists.map(s => s.id) },
+        deletedAt: null,
       },
     });
 
@@ -303,6 +304,7 @@ export class AppointmentsService {
           where: {
             date: cleanDate,
             status: { notIn: ['Cancelada'] },
+            deletedAt: null,
           },
         });
 
@@ -779,7 +781,7 @@ export class AppointmentsService {
     }
 
     const rawAppointments = await this.prisma.appointment.findMany({
-      where: whereClause,
+      where: { ...whereClause, deletedAt: null },
       take: dateQuery ? undefined : 500,
       include: {
         service: {
@@ -1104,6 +1106,7 @@ export class AppointmentsService {
           date: cleanDate,
           specialistId: specialist.id,
           status: { notIn: ['Cancelada'] },
+          deletedAt: null,
         },
       });
 
@@ -1255,6 +1258,7 @@ export class AppointmentsService {
             date: cleanDate,
             specialistId: targetSpecialistId,
             status: { notIn: ['Cancelada'] },
+            deletedAt: null,
           },
         });
         const clash = this.findOverlappingAppointment(sameDayApps, startMins, startMins + targetDuration, id);
@@ -1280,7 +1284,10 @@ export class AppointmentsService {
           throw new BadRequestException('No se puede eliminar físicamente una cita ya cobrada. Anúlala con autorización de Propietaria para conservar auditoría.');
         }
       }
-      return tx.appointment.delete({ where: { id } });
+      return tx.appointment.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
     });
   }
 

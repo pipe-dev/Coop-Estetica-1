@@ -15,6 +15,7 @@ import { ClientsModule } from './clients/clients.module';
 import { AiModule } from './ai/ai.module';
 import { TelemetryModule } from './telemetry/telemetry.module';
 import { MediaModule } from './media/media.module';
+import { IdempotencyModule } from './idempotency/idempotency.module';
 import { AppController } from './app.controller';
 
 @Module({
@@ -45,6 +46,7 @@ import { AppController } from './app.controller';
     AiModule,
     TelemetryModule,
     MediaModule,
+    IdempotencyModule,
   ],
   providers: [
     {

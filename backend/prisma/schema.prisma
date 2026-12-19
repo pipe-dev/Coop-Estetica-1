@@ -390,3 +390,22 @@ model Announcement {
   @@index([active, createdAt])
 }
 
+// ----------------------------------------------------
+// 16. CLAVES DE IDEMPOTENCIA (EVITAR DUPLICADOS EN DINERO)
+// ----------------------------------------------------
+model IdempotencyKey {
+  id          String   @id @default(uuid())
+  key         String   // Clave de idempotencia enviada por el cliente
+  endpoint    String   // Endpoint al que se aplicó (ej: /api/appointments/:id/pay)
+  method      String   // Método HTTP (POST, PUT, PATCH, DELETE)
+  userId      String?  // Usuario que hizo la petición
+  statusCode  Int      // Código de respuesta guardado
+  responseBody String? // Cuerpo de la respuesta guardado (JSON)
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime  // Expiración de la clave (ej. 24 horas)
+
+  @@unique([key, endpoint])
+  @@index([expiresAt])
+  @@index([userId])
+}
+
