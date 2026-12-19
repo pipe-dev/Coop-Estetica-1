@@ -4,6 +4,7 @@ import { CheckCircle2, DollarSign, Calculator, AlertTriangle, CreditCard, Bankno
 import { FaWhatsapp } from 'react-icons/fa6'
 import { formatCOPInput, parseCOPInput, getLocalDateString } from '../../utils/currencyUtils'
 import styles from './ConfirmSaleModal.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
   const totalPrice = appointment?.price || 0
@@ -145,7 +146,7 @@ Esperamos verte pronto para seguir realzando tu belleza y bienestar.`
   }
 
   return (
-    <div className={styles.modalOverlay} onClick={onClose}>
+    <div className={styles.modalOverlay} {...backdropClose(onClose)}>
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}

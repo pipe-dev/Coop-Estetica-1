@@ -13,8 +13,8 @@ import { initGlobalErrorTelemetry } from './services/telemetry'
 import { useAdmin } from './context/AdminContext'
 
 // Carga perezosa con reintento automático y auto-recarga ante despliegues de nuevos chunks
-const lazyWithRetry = (importFn) =>
-  lazy(async () => {
+const lazyWithRetry = (importFn) => {
+  const Component = lazy(async () => {
     try {
       return await importFn()
     } catch (error) {
@@ -30,6 +30,10 @@ const lazyWithRetry = (importFn) =>
       throw error
     }
   })
+  // Permite descargar el módulo por adelantado sin renderizarlo (ignora errores)
+  Component.preload = () => importFn().catch(() => {})
+  return Component
+}
 
 // Lazy Loading de páginas secundarias para aligerar en un 70% el bundle inicial en gama baja
 const Shop = lazyWithRetry(() => import('./pages/Shop'))
@@ -83,6 +87,14 @@ function App() {
   const isBooking = location.pathname === '/reservar'
   const isAdmin = location.pathname.startsWith('/admin')
   const [showDelayedNav, setShowDelayedNav] = useState(false)
+
+  // Al entrar al panel, descargar todas las pestañas del admin por adelantado. Así, si se publica una
+  // versión nueva mientras trabajas, cambiar de pestaña NO fuerza una recarga que borre lo que escribías.
+  useEffect(() => {
+    if (!isAdmin) return undefined
+    const timer = setTimeout(() => ADMIN_ROUTE_TABS.forEach((tab) => tab.component.preload?.()), 1500)
+    return () => clearTimeout(timer)
+  }, [isAdmin])
 
   useEffect(() => {
     if (location.pathname === '/' || isAdmin) {

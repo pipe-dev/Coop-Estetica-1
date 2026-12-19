@@ -9,6 +9,7 @@ import ImageUploader from '../../components/admin/ImageUploader'
 import BulkProductUploaderModal from '../../components/admin/BulkProductUploaderModal'
 import ResilientImage from '../../components/ui/ResilientImage'
 import styles from './AdminProductos.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 const BULK_CATEGORIES = [
   { id: 'facial', name: 'Cuidado Facial' },
@@ -449,7 +450,7 @@ export default function AdminProductos() {
 
       {/* ADD / EDIT PRODUCT MODAL */}
       {showModal && (
-        <div className={styles.modalOverlay} onClick={() => setShowModal(false)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setShowModal(false))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <div className={styles.modalHeader}>
               <h3>{editingProduct ? 'Editar Producto de Tienda' : 'Agregar Nuevo Producto a Tienda'}</h3>
@@ -601,7 +602,7 @@ export default function AdminProductos() {
 
       {/* REGISTER PRODUCT SALE MODAL */}
       {showSaleModal && (
-        <div className={styles.modalOverlay} onClick={() => setShowSaleModal(false)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setShowSaleModal(false))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <div className={styles.modalHeader}>
               <h3>💳 Registrar Venta de Producto</h3>

@@ -20,6 +20,7 @@ import { useAdmin } from '../../context/AdminContext'
 import { formatCOP, formatCOPInput, parseCOPInput } from '../../utils/currencyUtils'
 import ImageUploader from '../../components/admin/ImageUploader'
 import styles from './AdminServicios.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 export default function AdminServicios() {
   const { 
@@ -346,7 +347,7 @@ export default function AdminServicios() {
       {/* MODAL AGREGAR / EDITAR SERVICIO */}
       <AnimatePresence>
         {showServiceModal && (
-          <div className={styles.modalOverlay} onClick={() => setShowServiceModal(false)}>
+          <div className={styles.modalOverlay} {...backdropClose(() => setShowServiceModal(false))}>
             <motion.div 
               className={styles.modalCard}
               onClick={e => e.stopPropagation()}
@@ -462,7 +463,7 @@ export default function AdminServicios() {
       {/* MODAL AGREGAR / EDITAR CATEGORÍA */}
       <AnimatePresence>
         {showCategoryModal && (
-          <div className={styles.modalOverlay} onClick={() => setShowCategoryModal(false)}>
+          <div className={styles.modalOverlay} {...backdropClose(() => setShowCategoryModal(false))}>
             <motion.div 
               className={styles.modalCard}
               onClick={e => e.stopPropagation()}

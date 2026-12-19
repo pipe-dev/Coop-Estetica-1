@@ -5,6 +5,7 @@ import { FaWhatsapp } from 'react-icons/fa6'
 import { useCart } from '../../context/CartContext'
 import { useAdmin } from '../../context/AdminContext'
 import styles from './CartDrawer.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 export default function CartDrawer() {
   const {
@@ -77,7 +78,7 @@ export default function CartDrawer() {
       {/* CART DRAWER BACKDROP & SLIDE-OVER */}
       <AnimatePresence>
         {isCartOpen && (
-          <div className={styles.drawerOverlay} onClick={closeCart}>
+          <div className={styles.drawerOverlay} {...backdropClose(closeCart)}>
             <motion.aside
               className={styles.drawerCard}
               initial={{ x: '100%' }}

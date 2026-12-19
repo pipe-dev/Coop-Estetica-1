@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { AlertTriangle, X, ShieldAlert, Ban, Calendar, User, Clock } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
 import styles from './CancelAppointmentModal.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 export default function CancelAppointmentModal({ appointment, onClose }) {
   const { teamMembers = [], cancelAppointment } = useAdmin()
@@ -37,7 +38,7 @@ export default function CancelAppointmentModal({ appointment, onClose }) {
 
   return (
     <AnimatePresence>
-      <div className={styles.modalOverlay} onClick={onClose}>
+      <div className={styles.modalOverlay} {...backdropClose(onClose)}>
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}

@@ -31,6 +31,7 @@ import PlanillaDiariaView from '../../components/admin/caja/PlanillaDiariaView'
 import LibroMensualView from '../../components/admin/caja/LibroMensualView'
 import FlujoCategoriasView from '../../components/admin/caja/FlujoCategoriasView'
 import styles from './AdminCaja.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 export default function AdminCaja() {
   const [selectedAnalyticsCard, setSelectedAnalyticsCard] = useState(null)
@@ -641,7 +642,7 @@ export default function AdminCaja() {
 
       {/* OPEN CASH MODAL */}
       {showOpenModal && (
-        <div className={styles.modalOverlay} onClick={() => setShowOpenModal(false)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setShowOpenModal(false))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <h3>Abrir Turno de Caja</h3>
             
@@ -691,7 +692,7 @@ export default function AdminCaja() {
 
       {/* CLOSE CASH MODAL (ARQUEO CIEGO & AUDITORÍA) */}
       {showCloseModal && activeCashSession && (
-        <div className={styles.modalOverlay} onClick={() => setShowCloseModal(false)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setShowCloseModal(false))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             
             {/* STEP 1: CONTEO CIEGO (SIN PISTAS DE SALDO) */}
@@ -878,7 +879,7 @@ export default function AdminCaja() {
 
       {/* RECONCILIATION ANTI-DISCREPANCY MODAL */}
       {reconcilingSession && (
-        <div className={styles.modalOverlay} onClick={() => setReconcilingSession(null)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setReconcilingSession(null))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <h3>Asistente de Reconciliación Anti-Descuadre</h3>
             <p className={styles.modalSub}>

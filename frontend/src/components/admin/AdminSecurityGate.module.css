@@ -1,5 +1,6 @@
 .gateWrapper {
   min-height: 100vh;
+  min-height: 100dvh;
   background: radial-gradient(ellipse at center, #1C1917 0%, #090909 100%);
   display: flex;
   align-items: center;

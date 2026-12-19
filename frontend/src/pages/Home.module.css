@@ -17,6 +17,7 @@
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   min-height: 700px;
   display: flex;
   align-items: center;

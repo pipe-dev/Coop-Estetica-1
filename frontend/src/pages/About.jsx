@@ -10,6 +10,7 @@ import { useAdmin } from '../context/AdminContext'
 import { team } from '../data/team'
 import { FaWhatsapp, FaInstagram, FaFacebookF, FaTiktok } from 'react-icons/fa6'
 import styles from './About.module.css'
+import { backdropClose } from '../utils/backdropClose'
 
 const fadeInUp = {
   hidden: { opacity: 0, y: 40 },

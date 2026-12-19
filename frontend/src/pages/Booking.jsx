@@ -29,6 +29,7 @@ import { team } from '../data/team'
 import { generateGoogleCalendarUrl, downloadIcsFile } from '../utils/calendarUtils'
 import { api } from '../services/api'
 import styles from './Booking.module.css'
+import { backdropClose } from '../utils/backdropClose'
 
 /* Nombre oficial: Catheryne Ríos Estética */
 const steps = ['Categoría', 'Servicio', 'Especialista', 'Fecha y Hora']
@@ -1124,7 +1125,7 @@ function Booking() {
 
         {/* MODAL DE BOLSA DE TRATAMIENTOS */}
         {showBagModal && (
-          <div className={styles.bagModalOverlay} onClick={() => setShowBagModal(false)}>
+          <div className={styles.bagModalOverlay} {...backdropClose(() => setShowBagModal(false))}>
             <div className={styles.bagModalCard} onClick={e => e.stopPropagation()}>
               <div className={styles.bagModalHeader}>
                 <h3 className={styles.bagModalTitle}>Bolsa de Tratamientos</h3>

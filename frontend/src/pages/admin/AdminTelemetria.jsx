@@ -28,6 +28,7 @@ import {
 import { api } from '../../services/api'
 import { useAdmin } from '../../context/AdminContext'
 import styles from './AdminTelemetria.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 export default function AdminTelemetria() {
   const { currentUserRole, businessConfig } = useAdmin()
@@ -944,7 +945,7 @@ export default function AdminTelemetria() {
       {/* ==================================================== */}
       <AnimatePresence>
         {selectedLog && (
-          <div className={styles.modalOverlay} onClick={() => setSelectedLog(null)}>
+          <div className={styles.modalOverlay} {...backdropClose(() => setSelectedLog(null))}>
             <motion.div
               className={styles.modalDialog}
               onClick={(e) => e.stopPropagation()}

@@ -202,6 +202,15 @@ input, textarea, select {
   font-size: inherit;
 }
 
+/* UX móvil: Safari/iOS amplía la pantalla al enfocar campos con letra menor a 16px y no vuelve atrás */
+@media (hover: none) and (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
 /* --- Global Utility Classes --- */
 .container {
   width: 100%;

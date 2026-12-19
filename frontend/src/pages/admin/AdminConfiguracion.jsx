@@ -33,6 +33,7 @@ import { FaWhatsapp, FaInstagram, FaTiktok, FaFacebookF } from 'react-icons/fa6'
 import { useAdmin } from '../../context/AdminContext'
 import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString } from '../../utils/currencyUtils'
 import styles from './AdminConfiguracion.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 export default function AdminConfiguracion() {
   const { 
@@ -1048,7 +1049,7 @@ export default function AdminConfiguracion() {
          ───────────────────────────────────────────────────────────── */}
       <AnimatePresence>
         {pinModalRole && (
-          <div className={styles.modalOverlay} onClick={handleClosePinModal}>
+          <div className={styles.modalOverlay} {...backdropClose(handleClosePinModal)}>
             <motion.div 
               className={styles.modalCard}
               onClick={e => e.stopPropagation()}
@@ -1148,7 +1149,7 @@ export default function AdminConfiguracion() {
          ───────────────────────────────────────────────────────────── */}
       <AnimatePresence>
         {showPlanModal && (
-          <div className={styles.modalOverlay} onClick={() => setShowPlanModal(false)}>
+          <div className={styles.modalOverlay} {...backdropClose(() => setShowPlanModal(false))}>
             <motion.div 
               className={styles.modalCard}
               onClick={e => e.stopPropagation()}
@@ -1256,7 +1257,7 @@ export default function AdminConfiguracion() {
          ───────────────────────────────────────────────────────────── */}
       <AnimatePresence>
         {showClosedCalModal && (
-          <div className={styles.modalOverlay} onClick={() => setShowClosedCalModal(false)}>
+          <div className={styles.modalOverlay} {...backdropClose(() => setShowClosedCalModal(false))}>
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}

@@ -7,6 +7,7 @@ import ConfirmSaleModal from '../../components/admin/ConfirmSaleModal'
 import CancelAppointmentModal from '../../components/admin/CancelAppointmentModal'
 import TimePickerUniversal from '../../components/ui/TimePickerUniversal'
 import styles from './AdminAgenda.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 const TIME_SLOTS = [
   '08:00 AM', '08:30 AM', '09:00 AM', '09:30 AM',
@@ -751,7 +752,7 @@ export default function AdminAgenda() {
 
       {/* MANUAL BOOKING MODAL */}
       {showAddModal && (
-        <div className={styles.modalOverlay} onClick={() => setShowAddModal(false)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setShowAddModal(false))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <h3>Agendar Nueva Cita</h3>
             
@@ -841,7 +842,7 @@ export default function AdminAgenda() {
 
       {/* BLOCK TIME / PERMISSION MODAL */}
       {showBlockModal && (
-        <div className={styles.modalOverlay} onClick={() => setShowBlockModal(false)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setShowBlockModal(false))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <div className={styles.modalTitleBlock}>
               <h3>Bloquear Horario</h3>
@@ -943,7 +944,7 @@ export default function AdminAgenda() {
 
       {/* EDIT APPOINTMENT MODAL */}
       {editingAppointment && (
-        <div className={styles.modalOverlay} onClick={() => setEditingAppointment(null)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setEditingAppointment(null))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <h3>✏️ Editar Cita</h3>
             
@@ -1041,7 +1042,7 @@ export default function AdminAgenda() {
 
       {/* SIMPLIFIED EDIT BLOCKED SLOT MODAL */}
       {editingBlockSlot && (
-        <div className={styles.modalOverlay} onClick={() => setEditingBlockSlot(null)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setEditingBlockSlot(null))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <div className={styles.modalHeaderBlock}>
               <span className={styles.syneBlockedHeaderTag}>BLOQUEO</span>
@@ -1141,7 +1142,7 @@ export default function AdminAgenda() {
 
       {/* CUSTOM BIG GOLD CALENDAR MODAL */}
       {showCalendarModal && (
-        <div className={styles.modalOverlay} onClick={() => setShowCalendarModal(false)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setShowCalendarModal(false))}>
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 15 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}

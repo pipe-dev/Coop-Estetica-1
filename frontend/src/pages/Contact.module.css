@@ -11,6 +11,7 @@
   color: #FFFFFF !important;
   font-family: 'Montserrat', sans-serif;
   min-height: 100vh;
+  min-height: 100dvh;
   padding-top: 0;
   overflow-x: hidden;
 }
@@ -24,6 +25,7 @@
   bottom: 0;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   z-index: 99999;
   background-color: #050814 !important;
   background: #050814 !important;

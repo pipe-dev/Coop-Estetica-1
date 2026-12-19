@@ -5,6 +5,7 @@ import { FaWhatsapp } from 'react-icons/fa6'
 import { useAdmin } from '../../context/AdminContext'
 import { getLocalDateString } from '../../utils/currencyUtils'
 import styles from './AdminNotificaciones.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 export default function AdminNotificaciones() {
   const {
@@ -428,7 +429,7 @@ Por favor responde a este mensaje con un *“CONFIRMO”* para asegurar tu espac
 
       {/* ADD ANNOUNCEMENT MODAL */}
       {showAddModal && (
-        <div className={styles.modalOverlay} onClick={() => setShowAddModal(false)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setShowAddModal(false))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <h3>Publicar Nuevo Anuncio</h3>
             

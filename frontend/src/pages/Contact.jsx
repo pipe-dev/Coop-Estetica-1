@@ -19,6 +19,7 @@ import {
 import { FaWhatsapp, FaInstagram, FaFacebook, FaTiktok } from 'react-icons/fa6'
 import { useAdmin } from '../context/AdminContext'
 import styles from './Contact.module.css'
+import { backdropClose } from '../utils/backdropClose'
 
 const fadeInUp = {
   hidden: { opacity: 0, y: 30 },
@@ -551,7 +552,7 @@ function Contact() {
       {/* ── QUOTE MODAL ── */}
       <AnimatePresence>
         {isModalOpen && (
-          <div className={styles.modalBackdrop} onClick={() => setIsModalOpen(false)}>
+          <div className={styles.modalBackdrop} {...backdropClose(() => setIsModalOpen(false))}>
             <motion.div
               className={styles.modalCard}
               initial={{ opacity: 0, scale: 0.9, y: 30 }}

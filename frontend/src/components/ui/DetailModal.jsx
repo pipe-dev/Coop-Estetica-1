@@ -4,6 +4,7 @@ import { X, Star, Clock, Check, ShoppingBag, Calendar } from 'lucide-react'
 import LiquidGlassIos26 from './LiquidGlassIos26'
 import ProgressiveImage from './ProgressiveImage'
 import styles from './DetailModal.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 export const DetailModal = ({ item, type = 'product', onClose, onAction }) => {
   useEffect(() => {
@@ -24,7 +25,7 @@ export const DetailModal = ({ item, type = 'product', onClose, onAction }) => {
 
   return (
     <AnimatePresence>
-      <div className={styles.backdrop} onClick={onClose}>
+      <div className={styles.backdrop} {...backdropClose(onClose)}>
         <motion.div 
           className={styles.modalContainer}
           initial={{ opacity: 0, scale: 0.9, y: 20 }}

@@ -17,6 +17,7 @@ import { useAdmin } from '../../../context/AdminContext'
 import api from '../../../services/api'
 import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString } from '../../../utils/currencyUtils'
 import styles from './PlanillaDiariaView.module.css'
+import { backdropClose } from '../../../utils/backdropClose'
 
 export default function PlanillaDiariaView() {
   const { appointments, transactions, teamMembers, serviceCategories, addTransaction } = useAdmin()
@@ -530,7 +531,7 @@ export default function PlanillaDiariaView() {
       {/* MODAL REGISTRAR GASTO */}
       <AnimatePresence>
         {showExpenseModal && (
-          <div className={styles.modalOverlay} onClick={() => setShowExpenseModal(false)}>
+          <div className={styles.modalOverlay} {...backdropClose(() => setShowExpenseModal(false))}>
             <motion.div 
               className={styles.modalBox}
               onClick={e => e.stopPropagation()}
@@ -594,7 +595,7 @@ export default function PlanillaDiariaView() {
       {/* MODAL REGISTRAR ANTICIPO A ESPECIALISTA */}
       <AnimatePresence>
         {showAdvanceModal && (
-          <div className={styles.modalOverlay} onClick={() => setShowAdvanceModal(false)}>
+          <div className={styles.modalOverlay} {...backdropClose(() => setShowAdvanceModal(false))}>
             <motion.div 
               className={styles.modalBox}
               onClick={e => e.stopPropagation()}

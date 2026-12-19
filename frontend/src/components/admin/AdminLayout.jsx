@@ -24,6 +24,7 @@ import AdminSecurityGate from './AdminSecurityGate'
 import AdminAiCopilot from './AdminAiCopilot'
 import { useAdmin } from '../../context/AdminContext'
 import styles from './AdminLayout.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 const navItems = [
   { path: '/admin', label: 'Dashboard', icon: LayoutDashboard, exact: true },
@@ -418,7 +419,7 @@ export default function AdminLayout({ adminTabs = [] }) {
       {/* MODAL PARA CAMBIAR PERFIL DE ESPECIALISTA */}
       <AnimatePresence>
         {showSpecialistPickerModal && (
-          <div className={styles.profileModalOverlay} onClick={() => setShowSpecialistPickerModal(false)}>
+          <div className={styles.profileModalOverlay} {...backdropClose(() => setShowSpecialistPickerModal(false))}>
             <motion.div 
               className={styles.profileModalCard} 
               onClick={e => e.stopPropagation()}

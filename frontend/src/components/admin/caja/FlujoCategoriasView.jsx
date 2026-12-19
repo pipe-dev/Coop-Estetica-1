@@ -5,6 +5,7 @@ import { useAdmin } from '../../../context/AdminContext'
 import api from '../../../services/api'
 import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString } from '../../../utils/currencyUtils'
 import styles from './FlujoCategoriasView.module.css'
+import { backdropClose } from '../../../utils/backdropClose'
 
 export default function FlujoCategoriasView() {
   const { appointments, transactions, serviceCategories, addTransaction } = useAdmin()
@@ -314,7 +315,7 @@ export default function FlujoCategoriasView() {
       {/* MODAL REGISTRAR INSUMO / SALIDA DE CATEGORÍA */}
       <AnimatePresence>
         {selectedCatForExpense && (
-          <div className={styles.modalOverlay} onClick={() => setSelectedCatForExpense(null)}>
+          <div className={styles.modalOverlay} {...backdropClose(() => setSelectedCatForExpense(null))}>
             <motion.div 
               className={styles.modalBox}
               onClick={e => e.stopPropagation()}

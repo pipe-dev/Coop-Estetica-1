@@ -1,5 +1,6 @@
 .shopContainer {
   min-height: 100vh;
+  min-height: 100dvh;
   background-color: transparent;
   color: var(--color-white);
   display: flex;

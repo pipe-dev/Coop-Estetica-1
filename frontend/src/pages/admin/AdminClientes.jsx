@@ -7,6 +7,7 @@ import api from '../../services/api'
 import { exportClientsDirectory } from '../../utils/exportUtils'
 import { getLocalDateString } from '../../utils/currencyUtils'
 import styles from './AdminClientes.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 export default function AdminClientes() {
   const { clients, appointments, addClient, updateClient, deleteClient } = useAdmin()
@@ -317,7 +318,7 @@ export default function AdminClientes() {
 
       {/* ADD / EDIT CLIENT MODAL */}
       {showAddModal && (
-        <div className={styles.modalOverlay} onClick={() => setShowAddModal(false)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setShowAddModal(false))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <h3>{editingClient ? `Editar Clienta: ${editingClient.name}` : 'Registrar Nueva Clienta'}</h3>
             
@@ -379,7 +380,7 @@ export default function AdminClientes() {
 
       {/* CLIENT HISTORY EXPEDIENT MODAL */}
       {selectedClientForHistory && (
-        <div className={styles.modalOverlay} onClick={() => setSelectedClientForHistory(null)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setSelectedClientForHistory(null))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <div className={styles.modalHeader}>
               <div>

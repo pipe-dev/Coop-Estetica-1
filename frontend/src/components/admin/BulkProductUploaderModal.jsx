@@ -3,6 +3,7 @@ import { Upload, Link2, FolderUp, X, CheckCircle2, AlertTriangle, Trash2, Sparkl
 import { uploadImage } from '../../services/cloudinaryService'
 import { filenameToDraftName, parseBulkImageLinksText } from '../../utils/productMediaUtils'
 import styles from '../../pages/admin/AdminProductos.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 const MAX_BATCH_SIZE = 60
 
@@ -183,7 +184,7 @@ export default function BulkProductUploaderModal({ isOpen, onClose, categories =
   const progressPct = progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0
 
   return (
-    <div className={styles.modalOverlay} onClick={resetAndClose}>
+    <div className={styles.modalOverlay} {...backdropClose(resetAndClose)}>
       <div className={`${styles.modalCard} ${styles.bulkModalCard}`} onClick={e => e.stopPropagation()}>
         <div className={styles.bulkModalHeader}>
           <div>

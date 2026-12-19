@@ -5,6 +5,7 @@ import { useAdmin } from '../../context/AdminContext'
 import { getLocalDateString, toBogotaDateString } from '../../utils/currencyUtils'
 import { exportPayrollReport } from '../../utils/exportUtils'
 import styles from './AdminEquipo.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 export default function AdminEquipo() {
   const {
@@ -254,7 +255,7 @@ export default function AdminEquipo() {
 
       {/* ADD MEMBER MODAL */}
       {showAddModal && (
-        <div className={styles.modalOverlay} onClick={() => setShowAddModal(false)}>
+        <div className={styles.modalOverlay} {...backdropClose(() => setShowAddModal(false))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <h3>Agregar Nueva Especialista</h3>
             

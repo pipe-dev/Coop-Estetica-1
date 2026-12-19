@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { X, TrendingUp, TrendingDown, DollarSign, Wallet, PieChart as PieIcon, ShieldCheck, Calendar, CreditCard, Banknote, Smartphone } from 'lucide-react'
 import { formatCOP, getLocalDateString, toBogotaDateString } from '../../utils/currencyUtils'
 import styles from './ExecutiveAnalyticsModal.module.css'
+import { backdropClose } from '../../utils/backdropClose'
 
 export default function ExecutiveAnalyticsModal({ cardType, onClose, transactions = [], appointments = [] }) {
   // Determine initial mode and period
@@ -93,7 +94,7 @@ export default function ExecutiveAnalyticsModal({ cardType, onClose, transaction
 
   return (
     <AnimatePresence>
-      <div className={styles.modalBackdrop} onClick={onClose}>
+      <div className={styles.modalBackdrop} {...backdropClose(onClose)}>
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
