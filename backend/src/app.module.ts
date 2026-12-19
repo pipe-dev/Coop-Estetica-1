@@ -14,6 +14,7 @@ import { ConfigNegocioModule } from './config-negocio/config-negocio.module';
 import { ClientsModule } from './clients/clients.module';
 import { AiModule } from './ai/ai.module';
 import { TelemetryModule } from './telemetry/telemetry.module';
+import { MediaModule } from './media/media.module';
 import { AppController } from './app.controller';
 
 @Module({
@@ -43,6 +44,7 @@ import { AppController } from './app.controller';
     ClientsModule,
     AiModule,
     TelemetryModule,
+    MediaModule,
   ],
   providers: [
     {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { Upload, Link2, FolderUp, X, CheckCircle2, AlertTriangle, Trash2, Sparkles } from 'lucide-react'
-import { uploadToImgBB } from '../../services/imgbbService'
+import { uploadImage } from '../../services/cloudinaryService'
 import { filenameToDraftName, parseBulkImageLinksText } from '../../utils/productMediaUtils'
 import styles from '../../pages/admin/AdminProductos.module.css'
 
@@ -111,7 +111,7 @@ export default function BulkProductUploaderModal({ isOpen, onClose, categories =
     for (let i = 0; i < fileEntries.length; i++) {
       const entry = fileEntries[i]
       try {
-        const res = await uploadToImgBB(entry.file)
+        const res = await uploadImage(entry.file)
         uploadedItems.push({
           name: (entry.name || '').trim() || `Borrador por nombrar #${i + 1}`,
           category: defaultCategory,

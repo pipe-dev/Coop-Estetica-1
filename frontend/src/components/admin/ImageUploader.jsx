@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react'
 import { UploadCloud, Loader2, RefreshCw, Trash2 } from 'lucide-react'
-import { uploadToImgBB } from '../../services/imgbbService'
+import { uploadImage } from '../../services/cloudinaryService'
 import ResilientImage from '../ui/ResilientImage'
 import styles from './ImageUploader.module.css'
 
@@ -17,7 +17,7 @@ export default function ImageUploader({ value, onChange, label = 'Foto del Servi
     setIsUploading(true)
 
     try {
-      const res = await uploadToImgBB(file)
+      const res = await uploadImage(file)
       onChange(res.url)
     } catch (err) {
       setErrorMsg(err.message || 'Error al subir la foto. Por favor intenta de nuevo.')
