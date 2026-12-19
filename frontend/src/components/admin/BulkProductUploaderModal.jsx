@@ -1,26 +1,19 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react'
-import { Upload, Link2, FolderUp, X, CheckCircle2, AlertTriangle, Trash2, Sparkles } from 'lucide-react'
+import React, { useState, useEffect, useRef } from 'react'
+import { Upload, X, AlertTriangle, Trash2 } from 'lucide-react'
 import { uploadImage } from '../../services/cloudinaryService'
-import { filenameToDraftName, parseBulkImageLinksText } from '../../utils/productMediaUtils'
+import { filenameToDraftName } from '../../utils/productMediaUtils'
 import styles from '../../pages/admin/AdminProductos.module.css'
 import { backdropClose } from '../../utils/backdropClose'
 
 const MAX_BATCH_SIZE = 60
 
 export default function BulkProductUploaderModal({ isOpen, onClose, categories = [], onBulkSave }) {
-  const [mode, setMode] = useState('files') // 'files' | 'drive'
   const [defaultCategory, setDefaultCategory] = useState(categories[0]?.id || 'facial')
   const [defaultBrand, setDefaultBrand] = useState('Catheryne Ríos Luxury')
 
-  // Modo Archivos locales
   const [fileEntries, setFileEntries] = useState([])
   const fileInputRef = useRef(null)
 
-  // Modo Enlaces Drive / URLs
-  const [linksText, setLinksText] = useState('')
-  const [driveBrokenIds, setDriveBrokenIds] = useState(() => new Set())
-
-  // Estado de proceso
   const [isProcessing, setIsProcessing] = useState(false)
   const [progress, setProgress] = useState({ current: 0, total: 0 })
   const [feedback, setFeedback] = useState(null)
@@ -31,7 +24,7 @@ export default function BulkProductUploaderModal({ isOpen, onClose, categories =
     }
   }, [isOpen, categories, defaultCategory])
 
-  // Limpiar ObjectURLs al desmontar o cerrar
+  // Limpiar ObjectURLs al desmontar o cuando cambia la lista
   useEffect(() => {
     return () => {
       fileEntries.forEach(entry => {
@@ -40,20 +33,11 @@ export default function BulkProductUploaderModal({ isOpen, onClose, categories =
     }
   }, [fileEntries])
 
-  const parsedLinks = useMemo(() => parseBulkImageLinksText(linksText), [linksText])
-  const validLinks = useMemo(() => parsedLinks.filter(item => item.ok).slice(0, MAX_BATCH_SIZE), [parsedLinks])
-  const invalidLinks = useMemo(() => parsedLinks.filter(item => !item.ok), [parsedLinks])
-
   if (!isOpen) return null
 
   const resetAndClose = () => {
     if (isProcessing) return
-    fileEntries.forEach(entry => {
-      if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl)
-    })
     setFileEntries([])
-    setLinksText('')
-    setDriveBrokenIds(new Set())
     setProgress({ current: 0, total: 0 })
     setFeedback(null)
     onClose()
@@ -91,11 +75,7 @@ export default function BulkProductUploaderModal({ isOpen, onClose, categories =
   }
 
   const handleRemoveFile = (id) => {
-    setFileEntries(prev => {
-      const target = prev.find(e => e.id === id)
-      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl)
-      return prev.filter(e => e.id !== id)
-    })
+    setFileEntries(prev => prev.filter(e => e.id !== id))
   }
 
   const handleSaveFilesBatch = async (e) => {
@@ -107,7 +87,7 @@ export default function BulkProductUploaderModal({ isOpen, onClose, categories =
     setProgress({ current: 0, total: fileEntries.length })
 
     const uploadedItems = []
-    const failedNames = []
+    const failedIds = new Set()
 
     for (let i = 0; i < fileEntries.length; i++) {
       const entry = fileEntries[i]
@@ -123,7 +103,7 @@ export default function BulkProductUploaderModal({ isOpen, onClose, categories =
           active: false,
         })
       } catch {
-        failedNames.push(entry.file.name)
+        failedIds.add(entry.id)
       }
       setProgress({ current: i + 1, total: fileEntries.length })
     }
@@ -140,42 +120,22 @@ export default function BulkProductUploaderModal({ isOpen, onClose, categories =
       const result = await onBulkSave({ items: uploadedItems })
       const createdCount = result?.createdCount ?? uploadedItems.length
 
-      if (failedNames.length > 0) {
+      if (failedIds.size > 0) {
+        // Se queda en la lista solo lo que falló, para reintentar sin duplicar lo ya creado
+        const failedFiles = fileEntries.filter(en => failedIds.has(en.id))
+        setFileEntries(prev => prev.filter(en => failedIds.has(en.id)))
         setFeedback({
           type: 'warning',
-          text: `Se crearon ${createdCount} borradores ocultos. ${failedNames.length} foto(s) fallaron al subir: ${failedNames.slice(0, 3).join(', ')}.`,
+          text: `Se crearon ${createdCount} borradores ocultos. ${failedIds.size} foto(s) fallaron (${failedFiles
+            .slice(0, 3)
+            .map(f => f.file.name)
+            .join(', ')}). Quedan en la lista: pulsa "Subir" para reintentarlas.`,
         })
       } else {
         resetAndClose()
       }
     } catch (err) {
       setFeedback({ type: 'error', text: err?.message || 'Error al guardar los borradores en el inventario.' })
-    } finally {
-      setIsProcessing(false)
-    }
-  }
-
-  const handleSaveDriveLinksBatch = async (e) => {
-    e.preventDefault()
-    if (validLinks.length === 0 || isProcessing) return
-
-    setIsProcessing(true)
-    setFeedback(null)
-    try {
-      const items = validLinks.map((entry, idx) => ({
-        name: entry.name || `Borrador Drive #${idx + 1}`,
-        category: defaultCategory,
-        brand: (defaultBrand || '').trim() || 'Catheryne Ríos Luxury',
-        price: 0,
-        stock: 0,
-        image: entry.url,
-        active: false,
-      }))
-
-      await onBulkSave({ items })
-      resetAndClose()
-    } catch (err) {
-      setFeedback({ type: 'error', text: err?.message || 'No se pudieron guardar los borradores.' })
     } finally {
       setIsProcessing(false)
     }
@@ -202,28 +162,6 @@ export default function BulkProductUploaderModal({ isOpen, onClose, categories =
             aria-label="Cerrar carga masiva"
           >
             <X size={18} />
-          </button>
-        </div>
-
-        {/* Selector de Modo */}
-        <div className={styles.bulkTabs}>
-          <button
-            type="button"
-            className={`${styles.bulkTabBtn} ${mode === 'files' ? styles.bulkTabActive : ''}`}
-            onClick={() => { setMode('files'); setFeedback(null) }}
-            disabled={isProcessing}
-          >
-            <FolderUp size={16} />
-            Subir Varias Fotos (PC / Celular)
-          </button>
-          <button
-            type="button"
-            className={`${styles.bulkTabBtn} ${mode === 'drive' ? styles.bulkTabActive : ''}`}
-            onClick={() => { setMode('drive'); setFeedback(null) }}
-            disabled={isProcessing}
-          >
-            <Link2 size={16} />
-            Pegar Enlaces de Google Drive
           </button>
         </div>
 
@@ -268,197 +206,110 @@ export default function BulkProductUploaderModal({ isOpen, onClose, categories =
           </div>
         )}
 
-        {mode === 'files' ? (
-          <form onSubmit={handleSaveFilesBatch} className={styles.modalForm}>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              style={{ display: 'none' }}
-              onChange={e => {
-                handleSelectFiles(e.target.files)
-                e.target.value = ''
-              }}
-            />
+        <form onSubmit={handleSaveFilesBatch} className={styles.modalForm}>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            style={{ display: 'none' }}
+            onChange={e => {
+              handleSelectFiles(e.target.files)
+              e.target.value = ''
+            }}
+          />
 
-            <div
-              className={styles.bulkDropZone}
-              onClick={() => !isProcessing && fileInputRef.current?.click()}
-              onDragOver={e => e.preventDefault()}
-              onDrop={e => {
-                e.preventDefault()
-                if (!isProcessing && e.dataTransfer?.files?.length) {
-                  handleSelectFiles(e.dataTransfer.files)
-                }
-              }}
-            >
-              <Upload size={26} color="#D4AF37" />
-              <div>
-                <strong>Haz clic o arrastra hasta {MAX_BATCH_SIZE} fotos a la vez</strong>
-                <span>
-                  Ideal si descargaste tu carpeta de Google Drive. Las fotos se optimizan a WebP automáticamente.
-                </span>
-              </div>
+          <div
+            className={styles.bulkDropZone}
+            onClick={() => !isProcessing && fileInputRef.current?.click()}
+            onDragOver={e => e.preventDefault()}
+            onDrop={e => {
+              e.preventDefault()
+              if (!isProcessing && e.dataTransfer?.files?.length) {
+                handleSelectFiles(e.dataTransfer.files)
+              }
+            }}
+          >
+            <Upload size={26} color="#D4AF37" />
+            <div>
+              <strong>Haz clic o arrastra hasta {MAX_BATCH_SIZE} fotos a la vez</strong>
+              <span>
+                Elige las fotos de tu galería o de una carpeta de tu computador. Se optimizan automáticamente.
+              </span>
             </div>
+          </div>
 
-            {fileEntries.length > 0 && (
-              <div className={styles.bulkItemsList}>
-                <div className={styles.bulkListHeader}>
-                  <span>{fileEntries.length} foto(s) lista(s) como borrador</span>
-                  <button
-                    type="button"
-                    className={styles.bulkClearBtn}
-                    onClick={() => {
-                      fileEntries.forEach(en => en.previewUrl && URL.revokeObjectURL(en.previewUrl))
-                      setFileEntries([])
-                    }}
-                    disabled={isProcessing}
-                  >
-                    Limpiar lista
-                  </button>
-                </div>
+          {fileEntries.length > 0 && (
+            <div className={styles.bulkItemsList}>
+              <div className={styles.bulkListHeader}>
+                <span>{fileEntries.length} foto(s) lista(s) como borrador</span>
+                <button
+                  type="button"
+                  className={styles.bulkClearBtn}
+                  onClick={() => setFileEntries([])}
+                  disabled={isProcessing}
+                >
+                  Limpiar lista
+                </button>
+              </div>
 
-                <div className={styles.bulkItemsScroll}>
-                  {fileEntries.map((entry, idx) => (
-                    <div key={entry.id} className={styles.bulkItemRow}>
-                      <img src={entry.previewUrl} alt={`Vista previa ${idx + 1}`} className={styles.bulkThumb} />
-                      <div className={styles.bulkItemMeta}>
-                        <input
-                          type="text"
-                          value={entry.name}
-                          onChange={e => handleUpdateFileName(entry.id, e.target.value)}
-                          placeholder={`Borrador por nombrar #${idx + 1}`}
-                          disabled={isProcessing}
-                          aria-label={`Nombre temporal producto ${idx + 1}`}
-                        />
-                        <span className={styles.bulkFilenameHint}>{entry.file.name} · Precio $0 (Borrador)</span>
-                      </div>
-                      <button
-                        type="button"
-                        className={styles.bulkRemoveItemBtn}
-                        onClick={() => handleRemoveFile(entry.id)}
+              <div className={styles.bulkItemsScroll}>
+                {fileEntries.map((entry, idx) => (
+                  <div key={entry.id} className={styles.bulkItemRow}>
+                    <img src={entry.previewUrl} alt={`Vista previa ${idx + 1}`} className={styles.bulkThumb} />
+                    <div className={styles.bulkItemMeta}>
+                      <input
+                        type="text"
+                        value={entry.name}
+                        onChange={e => handleUpdateFileName(entry.id, e.target.value)}
+                        placeholder={`Borrador por nombrar #${idx + 1}`}
                         disabled={isProcessing}
-                        aria-label="Quitar foto"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {isProcessing && (
-              <div className={styles.bulkProgressBox}>
-                <div className={styles.bulkProgressTop}>
-                  <span>Subiendo y optimizando fotos...</span>
-                  <span>{progress.current} / {progress.total} ({progressPct}%)</span>
-                </div>
-                <div className={styles.bulkProgressTrack}>
-                  <div className={styles.bulkProgressBar} style={{ width: `${progressPct}%` }} />
-                </div>
-              </div>
-            )}
-
-            <div className={styles.modalBtnGroup}>
-              <button type="button" className={styles.cancelBtn} onClick={resetAndClose} disabled={isProcessing}>
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className={styles.saveBtn}
-                disabled={fileEntries.length === 0 || isProcessing}
-              >
-                {isProcessing
-                  ? `Subiendo ${progress.current}/${progress.total}...`
-                  : `Subir ${fileEntries.length || ''} Borradores`}
-              </button>
-            </div>
-          </form>
-        ) : (
-          <form onSubmit={handleSaveDriveLinksBatch} className={styles.modalForm}>
-            <div className={styles.bulkDriveTip}>
-              <Sparkles size={15} color="#D4AF37" style={{ flexShrink: 0, marginTop: '2px' }} />
-              <div>
-                <strong>Cómo usar enlaces de Google Drive:</strong>
-                <p>
-                  Pega un enlace por línea (de archivos individuales compartidos como{' '}
-                  <em>&ldquo;Cualquier persona con el enlace&rdquo;</em>). Opcionalmente escribe{' '}
-                  <code>Nombre | Enlace</code>. Si prefieres subir una carpeta completa de una vez, descárgala en ZIP y
-                  usa la pestaña <strong>Subir Varias Fotos</strong>.
-                </p>
-              </div>
-            </div>
-
-            <div className={styles.formGroup}>
-              <label>Enlaces de Imágenes (1 por línea, máx. {MAX_BATCH_SIZE})</label>
-              <textarea
-                rows={5}
-                value={linksText}
-                onChange={e => setLinksText(e.target.value)}
-                placeholder={
-                  'https://drive.google.com/file/d/1AbCdEfGh.../view?usp=sharing\nSerum Facial | https://drive.google.com/file/d/2XyZ.../view'
-                }
-                disabled={isProcessing}
-              />
-            </div>
-
-            {invalidLinks.length > 0 && (
-              <div className={styles.bulkFeedbackBanner + ' ' + styles.bulkFeedbackError}>
-                <AlertTriangle size={15} style={{ flexShrink: 0 }} />
-                <span>
-                  {invalidLinks[0].reason}
-                  {invalidLinks.length > 1 ? ` (+${invalidLinks.length - 1} enlace(s) más con error)` : ''}
-                </span>
-              </div>
-            )}
-
-            {validLinks.length > 0 && (
-              <div className={styles.bulkPreviewGridWrap}>
-                <div className={styles.bulkListHeader}>
-                  <span>
-                    <CheckCircle2 size={14} color="#10B981" style={{ verticalAlign: 'middle', marginRight: '6px' }} />
-                    {validLinks.length} imagen(es) válida(s) lista(s) como borrador
-                  </span>
-                </div>
-                <div className={styles.bulkPreviewGrid}>
-                  {validLinks.map((item, idx) => (
-                    <div key={item.id} className={styles.bulkPreviewCard}>
-                      <img
-                        src={item.url}
-                        alt={item.name}
-                        onError={() =>
-                          setDriveBrokenIds(prev => {
-                            const next = new Set(prev)
-                            next.add(item.id)
-                            return next
-                          })
-                        }
+                        aria-label={`Nombre temporal producto ${idx + 1}`}
                       />
-                      <span className={styles.bulkPreviewLabel} title={item.name}>
-                        {driveBrokenIds.has(item.id) ? '⚠ Permiso Drive' : item.name || `#${idx + 1}`}
-                      </span>
+                      <span className={styles.bulkFilenameHint}>{entry.file.name} · Precio $0 (Borrador)</span>
                     </div>
-                  ))}
-                </div>
+                    <button
+                      type="button"
+                      className={styles.bulkRemoveItemBtn}
+                      onClick={() => handleRemoveFile(entry.id)}
+                      disabled={isProcessing}
+                      aria-label="Quitar foto"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
               </div>
-            )}
-
-            <div className={styles.modalBtnGroup}>
-              <button type="button" className={styles.cancelBtn} onClick={resetAndClose} disabled={isProcessing}>
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className={styles.saveBtn}
-                disabled={validLinks.length === 0 || isProcessing}
-              >
-                {isProcessing ? 'Guardando...' : `Guardar ${validLinks.length || ''} Borradores`}
-              </button>
             </div>
-          </form>
-        )}
+          )}
+
+          {isProcessing && (
+            <div className={styles.bulkProgressBox}>
+              <div className={styles.bulkProgressTop}>
+                <span>Subiendo y optimizando fotos...</span>
+                <span>{progress.current} / {progress.total} ({progressPct}%)</span>
+              </div>
+              <div className={styles.bulkProgressTrack}>
+                <div className={styles.bulkProgressBar} style={{ width: `${progressPct}%` }} />
+              </div>
+            </div>
+          )}
+
+          <div className={styles.modalBtnGroup}>
+            <button type="button" className={styles.cancelBtn} onClick={resetAndClose} disabled={isProcessing}>
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className={styles.saveBtn}
+              disabled={fileEntries.length === 0 || isProcessing}
+            >
+              {isProcessing
+                ? `Subiendo ${progress.current}/${progress.total}...`
+                : `Subir ${fileEntries.length || ''} Borradores`}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   )

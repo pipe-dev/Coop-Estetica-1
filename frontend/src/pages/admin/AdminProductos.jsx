@@ -300,7 +300,7 @@ export default function AdminProductos() {
 
           <button type="button" className={styles.bulkBtn} onClick={() => setIsBulkModalOpen(true)}>
             <FolderUp size={16} />
-            <span>Carga Masiva (Drive / Fotos)</span>
+            <span>Carga Masiva (Fotos)</span>
           </button>
 
           <button className={styles.addProductBtn} onClick={handleOpenAddModal}>
