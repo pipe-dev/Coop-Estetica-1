@@ -24,6 +24,7 @@ export default function PlanillaDiariaView() {
   const [selectedDate, setSelectedDate] = useState(() => getLocalDateString())
   const [matrixData, setMatrixData] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [offline, setOffline] = useState(false)
 
   // Modales
   const [showExpenseModal, setShowExpenseModal] = useState(false)
@@ -39,6 +40,7 @@ export default function PlanillaDiariaView() {
   // Cargar datos en vivo desde el Backend
   const loadDailyMatrix = async (date) => {
     setLoading(true)
+    setOffline(false)
     try {
       const data = await api.getDailyMatrix(date)
       if (data && !data.error) {
@@ -47,8 +49,9 @@ export default function PlanillaDiariaView() {
         setMatrixData(null)
       }
     } catch (e) {
-      console.warn('Cargando fallback local de planilla diaria:', e)
+      console.warn('Servidor no disponible para planilla diaria:', e)
       setMatrixData(null)
+      setOffline(true)
     } finally {
       setLoading(false)
     }
@@ -58,98 +61,14 @@ export default function PlanillaDiariaView() {
     loadDailyMatrix(selectedDate)
   }, [selectedDate, appointments, transactions])
 
-  // Fallback offline resiliente: calcular matriz con el estado local si la API está en espera
-  const fallbackMatrix = useMemo(() => {
-    const dayApps = appointments.filter(a => a.date === selectedDate && a.status === 'Pagada' && !a.isBlocked)
-    const dayTx = transactions.filter(t => {
-      const d = typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date)
-        ? t.date
-        : getLocalDateString(t.date)
-      return d === selectedDate
-    })
-
-    const rows = dayApps.map(a => {
-      const price = Number(a.price) || 0
-      const commissionAmount = Number(a.commissionAmount) || 0
-      const supplyCost = Number(a.supplyCost) || 0
-      const aestheticAmount = a.aestheticAmount !== null && a.aestheticAmount !== undefined
-        ? Number(a.aestheticAmount)
-        : (price - commissionAmount)
-      const paymentMethod = a.paymentMethod || 'Efectivo'
-      const matchedCat = serviceCategories.find(c => (c.services || []).some(s => s.id === a.serviceId || s.name === a.serviceName))
-      const categoryName = matchedCat?.name || 'OTROS'
-
-      return {
-        id: a.id,
-        clientName: a.clientName,
-        serviceName: a.serviceName,
-        categoryName,
-        price,
-        commissionAmount,
-        supplyCost,
-        aestheticAmount,
-        specialistId: a.specialistId,
-        specialistName: a.specialistName,
-        paymentMethod,
-        time: a.time,
-        status: a.status
-      }
-    })
-
-    const activeSpecs = teamMembers.filter(s => s.active)
-    const specialistTotals = {}
-    activeSpecs.forEach(s => {
-      specialistTotals[s.id] = { id: s.id, name: s.name, totalCommission: 0, count: 0 }
-    })
-    rows.forEach(r => {
-      if (specialistTotals[r.specialistId]) {
-        specialistTotals[r.specialistId].totalCommission += r.commissionAmount
-        specialistTotals[r.specialistId].count += 1
-      }
-    })
-
-    const expenses = dayTx.filter(t => t.type === 'Egreso' && t.category !== 'Anticipo Especialista' && t.category !== 'Liquidación Nómina')
-    const advances = dayTx.filter(t => t.category === 'Anticipo Especialista')
-
-    const totalGross = rows.reduce((acc, r) => acc + r.price, 0)
-    const totalSpecialists = rows.reduce((acc, r) => acc + r.commissionAmount, 0)
-    const totalSupplies = rows.reduce((acc, r) => acc + r.supplyCost, 0)
-    const subtotalAesthetic = rows.reduce((acc, r) => acc + r.aestheticAmount, 0)
-    const totalExpenses = expenses.reduce((acc, e) => acc + e.amount, 0)
-    const netAesthetic = subtotalAesthetic - totalExpenses
-
-    const electronicTotal = rows.filter(r => r.paymentMethod !== 'Efectivo').reduce((acc, r) => acc + r.price, 0)
-    const cashTotal = rows.filter(r => r.paymentMethod === 'Efectivo').reduce((acc, r) => acc + r.price, 0)
-    const efectivoDelDia = subtotalAesthetic - electronicTotal
-
-    return {
-      date: selectedDate,
-      specialists: activeSpecs.map(s => ({ id: s.id, name: s.name })),
-      rows,
-      specialistTotals,
-      expenses,
-      advances,
-      summary: {
-        totalGross,
-        totalSpecialists,
-        totalSupplies,
-        subtotalAesthetic,
-        totalExpenses,
-        netAesthetic,
-        electronicTotal,
-        cashTotal,
-        efectivoDelDia
-      }
-    }
-  }, [appointments, transactions, selectedDate, teamMembers, serviceCategories])
-
-  const activeData = matrixData || fallbackMatrix
-  const rows = activeData.rows || []
-  const specialists = activeData.specialists || []
-  const summary = activeData.summary || {}
-  const expenses = activeData.expenses || []
-  const advances = activeData.advances || []
-  const specialistTotals = activeData.specialistTotals || {}
+  // Los datos provienen exclusivamente del servidor (no hay fallback local de contabilidad).
+  const activeData = matrixData
+  const rows = activeData?.rows || []
+  const specialists = activeData?.specialists || []
+  const summary = activeData?.summary || {}
+  const expenses = activeData?.expenses || []
+  const advances = activeData?.advances || []
+  const specialistTotals = activeData?.specialistTotals || {}
 
   // Agrupar filas por categoría (ej. UÑAS, PELUQUERÍA / OTROS, FACIAL)
   const groupedRows = useMemo(() => {
@@ -230,6 +149,13 @@ export default function PlanillaDiariaView() {
 
   return (
     <div className={styles.container}>
+      {offline && (
+        <div className={styles.offlineBanner}>
+          <AlertCircle size={18} />
+          <strong>Sin conexión al servidor de contabilidad</strong>
+          <span>Los datos de la planilla diaria no están disponibles en este momento. Inténtalo de nuevo en unos instantes.</span>
+        </div>
+      )}
       {/* BARRA SUPERIOR: SELECTOR DE FECHA & ACCIONES */}
       <div className={styles.topControls}>
         <div className={styles.datePickerBox}>

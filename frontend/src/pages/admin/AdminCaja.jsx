@@ -857,10 +857,6 @@ export default function AdminCaja() {
                   )}
 
                   <div className={styles.modalBtnGroup}>
-                    <button type="button" className={styles.cancelBtn} onClick={() => setCloseStep('blind_count')}>
-                      ← Recalcular Conteo
-                    </button>
-                    
                     <button
                       type="submit"
                       className={currentDiscrepancy === 0 ? styles.closeSubmitBtnGreen : styles.closeSubmitBtn}

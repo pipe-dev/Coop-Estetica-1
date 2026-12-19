@@ -19,6 +19,7 @@ export default function FlujoCategoriasView() {
   const [endDate, setEndDate] = useState(() => getLocalDateString(today))
   const [flowData, setFlowData] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [offline, setOffline] = useState(false)
 
   // Modal para registrar salida / compra de insumos de una categoría
   const [selectedCatForExpense, setSelectedCatForExpense] = useState(null)
@@ -27,6 +28,7 @@ export default function FlujoCategoriasView() {
 
   const loadFlow = async (start, end) => {
     setLoading(true)
+    setOffline(false)
     try {
       const data = await api.getCategoryFlow(start, end)
       if (data && !data.error) {
@@ -35,8 +37,9 @@ export default function FlujoCategoriasView() {
         setFlowData(null)
       }
     } catch (e) {
-      console.warn('Fallback local de flujo por categorías:', e)
+      console.warn('Servidor no disponible para flujo por categorías:', e)
       setFlowData(null)
+      setOffline(true)
     } finally {
       setLoading(false)
     }
@@ -46,73 +49,10 @@ export default function FlujoCategoriasView() {
     loadFlow(startDate, endDate)
   }, [startDate, endDate, appointments, transactions, serviceCategories])
 
-  // Fallback offline
-  const fallbackFlow = useMemo(() => {
-    const appsInRange = appointments.filter(
-      a => a.date >= startDate && a.date <= endDate && a.status === 'Pagada' && !a.isBlocked
-    )
-    const txInRange = transactions.filter(t => {
-      const d = typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : getLocalDateString(t.date)
-      return d >= startDate && d <= endDate && t.type === 'Egreso'
-    })
-
-    const categories = serviceCategories.map(cat => {
-      const srvIds = new Set((cat.services || []).map(s => s.id))
-      const catApps = appsInRange.filter(a => srvIds.has(a.serviceId) || a.service?.categoryId === cat.id)
-
-      // Agrupar ingresos por fecha
-      const incomeMap = {}
-      catApps.forEach(a => {
-        incomeMap[a.date] = (incomeMap[a.date] || 0) + Number(a.price)
-      })
-      const incomeEntries = Object.keys(incomeMap).sort().map(d => ({ date: d, amount: incomeMap[d] }))
-
-      // Gastos atribuidos
-      const catTx = txInRange.filter(
-        t => t.serviceCategoryId === cat.id || 
-             (t.serviceCategoryName && t.serviceCategoryName.toLowerCase().includes(cat.name.toLowerCase())) ||
-             (t.description && t.description.toLowerCase().includes(cat.name.toLowerCase()))
-      )
-      const expenseEntries = catTx.map(t => ({
-        date: typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : getLocalDateString(t.date),
-        description: t.description,
-        amount: t.amount
-      }))
-
-      const totalIncome = incomeEntries.reduce((acc, i) => acc + i.amount, 0)
-      const totalExpenses = expenseEntries.reduce((acc, e) => acc + e.amount, 0)
-      const netMargin = totalIncome - totalExpenses
-
-      return {
-        id: cat.id,
-        name: cat.name,
-        totalIncome,
-        totalExpenses,
-        netMargin,
-        incomeEntries,
-        expenseEntries
-      }
-    })
-
-    const grandTotalIncome = categories.reduce((acc, c) => acc + c.totalIncome, 0)
-    const grandTotalExpenses = categories.reduce((acc, c) => acc + c.totalExpenses, 0)
-    const grandTotalNet = categories.reduce((acc, c) => acc + c.netMargin, 0)
-
-    return {
-      startDate,
-      endDate,
-      categories,
-      grandTotals: {
-        income: grandTotalIncome,
-        expenses: grandTotalExpenses,
-        net: grandTotalNet
-      }
-    }
-  }, [appointments, transactions, serviceCategories, startDate, endDate])
-
-  const activeData = flowData || fallbackFlow
-  const categories = activeData.categories || []
-  const grandTotals = activeData.grandTotals || {}
+  // Los datos provienen exclusivamente del servidor (no hay fallback local de contabilidad).
+  const activeData = flowData
+  const categories = activeData?.categories || []
+  const grandTotals = activeData?.grandTotals || {}
 
   const handleCreateCategoryExpenseSubmit = async (e) => {
     e.preventDefault()
@@ -168,6 +108,19 @@ export default function FlujoCategoriasView() {
 
   return (
     <div className={styles.container}>
+      {offline && (
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: '10px',
+          background: 'rgba(168, 85, 247, 0.10)',
+          border: '1px solid rgba(168, 85, 247, 0.35)',
+          color: '#d8b4fe', padding: '12px 16px', borderRadius: '10px',
+          fontSize: '0.85rem', marginBottom: '16px'
+        }}>
+          <Layers size={18} />
+          <strong>Sin conexión al servidor de contabilidad</strong>
+          <span>Los datos del flujo por categorías no están disponibles en este momento. Inténtalo de nuevo en unos instantes.</span>
+        </div>
+      )}
       {/* SELECTOR DE RANGO */}
       <div className={styles.topControls}>
         <div className={styles.dateRangeBox}>

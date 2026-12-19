@@ -17,9 +17,11 @@ export default function LibroMensualView() {
   const [selectedMonth, setSelectedMonth] = useState(() => now.getMonth() + 1)
   const [ledgerData, setLedgerData] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [offline, setOffline] = useState(false)
 
   const loadLedger = async (year, month) => {
     setLoading(true)
+    setOffline(false)
     try {
       const data = await api.getMonthlyLedger(year, month)
       if (data && !data.error) {
@@ -28,8 +30,9 @@ export default function LibroMensualView() {
         setLedgerData(null)
       }
     } catch (e) {
-      console.warn('Fallback local de libro mensual:', e)
+      console.warn('Servidor no disponible para libro mensual:', e)
       setLedgerData(null)
+      setOffline(true)
     } finally {
       setLoading(false)
     }
@@ -39,99 +42,26 @@ export default function LibroMensualView() {
     loadLedger(selectedYear, selectedMonth)
   }, [selectedYear, selectedMonth, appointments, transactions])
 
-  // Fallback offline
-  const fallbackLedger = useMemo(() => {
-    const monthStr = String(selectedMonth).padStart(2, '0')
-    const daysInMonth = new Date(selectedYear, selectedMonth, 0).getDate()
-
-    let runningCash = 0
-    const days = []
-
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dayStr = `${selectedYear}-${monthStr}-${String(d).padStart(2, '0')}`
-      const dayApps = appointments.filter(a => a.date === dayStr && a.status === 'Pagada' && !a.isBlocked)
-      const dayTx = transactions.filter(t => {
-        const txDate = typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date)
-          ? t.date
-          : getLocalDateString(t.date)
-        return txDate === dayStr
-      })
-
-      const totalDia = dayApps.reduce((acc, a) => {
-        const aesthetic = a.aestheticAmount !== null && a.aestheticAmount !== undefined
-          ? Number(a.aestheticAmount)
-          : (Number(a.price) - Number(a.commissionAmount || 0))
-        return acc + aesthetic
-      }, 0)
-
-      const transaccion = dayApps
-        .filter(a => a.paymentMethod !== 'Efectivo')
-        .reduce((acc, a) => acc + Number(a.price), 0)
-
-      const gastosDia = dayTx
-        .filter(t => t.type === 'Egreso' && t.category !== 'Anticipo Especialista' && t.category !== 'Liquidación Nómina' && t.category !== 'Insumos')
-        .reduce((acc, t) => acc + t.amount, 0)
-
-      const gastosSinRegistrar = dayTx
-        .filter(t => t.category === 'Ajuste de Caja')
-        .reduce((acc, t) => acc + t.amount, 0)
-
-      const payrollCuts = dayTx
-        .filter(t => t.category === 'Liquidación Nómina' || t.category === 'Anticipo Especialista')
-        .map(t => ({ specialistName: t.specialistName || 'Especialista', amount: t.amount, description: t.description }))
-
-      const supplyRestocks = dayTx
-        .filter(t => t.category === 'Insumos')
-        .map(t => ({ description: t.description, amount: t.amount }))
-
-      const efectivoDia = (totalDia > 0 || transaccion > 0 || gastosDia > 0)
-        ? (totalDia - transaccion - gastosDia)
-        : 0
-
-      const payrollDeductions = payrollCuts.reduce((acc, p) => acc + p.amount, 0)
-      const supplyDeductions = supplyRestocks.reduce((acc, s) => acc + s.amount, 0)
-      runningCash += (efectivoDia - payrollDeductions - supplyDeductions)
-
-      days.push({
-        day: d,
-        date: dayStr,
-        totalDia,
-        transaccion,
-        gastosDia,
-        gastosSinRegistrar,
-        efectivoDia,
-        efectivoReal: runningCash,
-        payrollCuts,
-        supplyRestocks,
-        hasActivity: totalDia > 0 || transaccion > 0 || gastosDia > 0 || payrollCuts.length > 0 || supplyRestocks.length > 0
-      })
-    }
-
-    const totalMesEstetica = days.reduce((acc, d) => acc + d.totalDia, 0)
-    const totalMesTransacciones = days.reduce((acc, d) => acc + d.transaccion, 0)
-    const totalMesGastos = days.reduce((acc, d) => acc + d.gastosDia, 0)
-    const totalMesEfectivo = days.reduce((acc, d) => acc + d.efectivoDia, 0)
-
-    return {
-      year: selectedYear,
-      month: selectedMonth,
-      days,
-      totals: {
-        totalMesEstetica,
-        totalMesTransacciones,
-        totalMesGastos,
-        totalMesEfectivo,
-        finalCashBalance: runningCash
-      }
-    }
-  }, [selectedYear, selectedMonth, appointments, transactions])
-
-  const activeData = ledgerData || fallbackLedger
-  const days = activeData.days || []
-  const totals = activeData.totals || {}
+  // Los datos provienen exclusivamente del servidor (no hay fallback local de contabilidad).
+  const activeData = ledgerData
+  const days = activeData?.days || []
+  const totals = activeData?.totals || {}
 
   return (
     <div className={styles.container}>
+      {offline && (
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: '10px',
+          background: 'rgba(168, 85, 247, 0.10)',
+          border: '1px solid rgba(168, 85, 247, 0.35)',
+          color: '#d8b4fe', padding: '12px 16px', borderRadius: '10px',
+          fontSize: '0.85rem', marginBottom: '16px'
+        }}>
+          <BookOpen size={18} />
+          <strong>Sin conexión al servidor de contabilidad</strong>
+          <span>Los datos del libro mensual no están disponibles en este momento. Inténtalo de nuevo en unos instantes.</span>
+        </div>
+      )}
       {/* SELECTOR DE MES Y AÑO */}
       <div className={styles.topControls}>
         <div className={styles.monthSelectBox}>
