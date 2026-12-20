@@ -6,6 +6,7 @@ import { formatCOPInput, parseCOPInput, getLocalDateString } from '../../utils/c
 import { useAdmin } from '../../context/AdminContext'
 import styles from './ConfirmSaleModal.module.css'
 import { backdropClose } from '../../utils/backdropClose'
+import { notify } from '../../utils/dialogs'
 
 export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
   const { currentUserRole } = useAdmin()
@@ -77,13 +78,13 @@ export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
     if (isSubmitting) return
 
     if (paymentMethod === 'Efectivo' && receivedVal < totalPrice) {
-      alert(`Monto recibido insuficiente. Faltan $${(totalPrice - receivedVal).toLocaleString()} COP para completar el pago.`)
+      notify(`Monto recibido insuficiente. Faltan $${(totalPrice - receivedVal).toLocaleString()} COP para completar el pago.`)
       return
     }
 
     const parsedRate = parseFloat(commissionRate) || 0
     if (parsedRate < 0 || parsedRate > 100 || parsedCommAmount < 0 || parsedCommAmount > totalPrice) {
-      alert(`La comisión ($${parsedCommAmount.toLocaleString()} COP / ${parsedRate}%) no puede superar el valor total cobrado ($${totalPrice.toLocaleString()} COP).`)
+      notify(`La comisión ($${parsedCommAmount.toLocaleString()} COP / ${parsedRate}%) no puede superar el valor total cobrado ($${totalPrice.toLocaleString()} COP).`)
       return
     }
 
@@ -92,7 +93,7 @@ export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
     const isCommissionOverride = parsedCommAmount !== defaultComm || parsedRate !== defaultRate
     if (isCommissionOverride && !ownerPin.trim()) {
       setShowOwnerPin(true)
-      alert('Cambiaste la comisión de esta cita. Para guardarla escribe el PIN Maestro.')
+      notify('Cambiaste la comisión de esta cita. Para guardarla escribe el PIN Maestro.')
       return
     }
 
@@ -130,7 +131,7 @@ export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
         time: new Date().toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' })
       })
     } catch (err) {
-      alert(err?.message || 'No se pudo registrar el cobro en Caja. Verifica tu conexión e intenta nuevamente.')
+      notify(err?.message || 'No se pudo registrar el cobro en Caja. Verifica tu conexión e intenta nuevamente.')
     } finally {
       setIsSubmitting(false)
     }

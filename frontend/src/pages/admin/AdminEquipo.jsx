@@ -7,6 +7,7 @@ import { getLocalDateString, toBogotaDateString } from '../../utils/currencyUtil
 import { exportPayrollReport } from '../../utils/exportUtils'
 import styles from './AdminEquipo.module.css'
 import { backdropClose } from '../../utils/backdropClose'
+import { notify, confirmDialog, promptDialog } from '../../utils/dialogs'
 
 export default function AdminEquipo() {
   const {
@@ -80,11 +81,11 @@ export default function AdminEquipo() {
   const handlePayWorker = async (member, stats) => {
     if (isPaying) return
     if (stats.unavailable) {
-      alert('Todavía no se pudo calcular esta nómina. Espera un momento o recarga la página.')
+      notify('Todavía no se pudo calcular esta nómina. Espera un momento o recarga la página.')
       return
     }
     if (stats.finishedCount === 0 && stats.pendingAdvances <= 0 && stats.commissionAmount <= 0) {
-      alert(`No hay servicios pendientes de liquidación para ${member.name}.`)
+      notify(`No hay servicios pendientes de liquidación para ${member.name}.`)
       return
     }
 
@@ -96,7 +97,7 @@ export default function AdminEquipo() {
       stats.carried ? `Queda pendiente para la próxima nómina: $${stats.carried.toLocaleString()} COP` : null,
     ].filter(Boolean).join('\n')
 
-    if (window.confirm(`¿Pagar $${stats.commissionAmount.toLocaleString()} COP a ${member.name}?\n\n${lines}`)) {
+    if (await confirmDialog(`¿Pagar $${stats.commissionAmount.toLocaleString()} COP a ${member.name}?\n\n${lines}`)) {
       setIsPaying(true)
       try {
         await settlePayroll({
@@ -105,10 +106,10 @@ export default function AdminEquipo() {
           paymentMethod: 'Efectivo',
           expectedNet: stats.commissionAmount,
         })
-        alert(`Nómina de ${member.name} pagada y registrada.`)
+        notify(`Nómina de ${member.name} pagada y registrada.`)
         loadPending()
       } catch (err) {
-        alert(err?.message || 'No se pudo completar la liquidación de nómina.')
+        notify(err?.message || 'No se pudo completar la liquidación de nómina.')
         loadPending()
       } finally {
         setIsPaying(false)
@@ -121,17 +122,17 @@ export default function AdminEquipo() {
       .filter(r => r.specialistId === member.id && r.status !== 'Anulado')
       .sort((a, b) => new Date(b.authorizedAt || b.periodEnd).getTime() - new Date(a.authorizedAt || a.periodEnd).getTime())[0]
     if (!last) {
-      alert('No hay una liquidación para anular.')
+      notify('No hay una liquidación para anular.')
       return
     }
-    const reason = window.prompt(`Vas a anular la última nómina de ${member.name} ($${Number(last.netCommissionTotal || 0).toLocaleString()} COP).\nEl pago queda registrado y se hace el movimiento contrario. ¿Por qué?`)
+    const reason = await promptDialog(`Vas a anular la última nómina de ${member.name} ($${Number(last.netCommissionTotal || 0).toLocaleString()} COP).\nEl pago queda registrado y se hace el movimiento contrario. ¿Por qué?`)
     if (!reason || !reason.trim()) return
     try {
       await api.voidPayroll(last.id, reason.trim())
-      alert('Nómina anulada. Las citas vuelven a estar pendientes de pago.')
+      notify('Nómina anulada. Las citas vuelven a estar pendientes de pago.')
       window.location.reload()
     } catch (err) {
-      alert(err?.message || 'No se pudo anular la nómina.')
+      notify(err?.message || 'No se pudo anular la nómina.')
     }
   }
   const handleAddMemberSubmit = async (e) => {
@@ -152,7 +153,7 @@ export default function AdminEquipo() {
       setCommissionRate(40)
       setShowAddModal(false)
     } catch (err) {
-      alert(err?.message || 'Error al registrar especialista.')
+      notify(err?.message || 'Error al registrar especialista.')
     }
   }
 
@@ -161,11 +162,11 @@ export default function AdminEquipo() {
     if (!commissionEditMember) return
     const parsed = parseFloat(commissionNewRate)
     if (!isFinite(parsed) || parsed < 0 || parsed > 100) {
-      alert('Ingresa un porcentaje válido entre 0 y 100.')
+      notify('Ingresa un porcentaje válido entre 0 y 100.')
       return
     }
     if (!commissionOwnerPin.trim()) {
-      alert('Ingresa el PIN Maestro de la Dueña para autorizar el cambio de comisión.')
+      notify('Ingresa el PIN Maestro de la Dueña para autorizar el cambio de comisión.')
       return
     }
 
@@ -175,9 +176,9 @@ export default function AdminEquipo() {
       setCommissionNewRate('')
       setCommissionOwnerPin('')
       setShowCommissionPinModal(false)
-      alert(`Comisión de ${commissionEditMember.name} actualizada a ${parsed}%.`)
+      notify(`Comisión de ${commissionEditMember.name} actualizada a ${parsed}%.`)
     } catch (err) {
-      alert(err?.message || 'No se pudo actualizar la comisión. Verifica el PIN Maestro e intenta nuevamente.')
+      notify(err?.message || 'No se pudo actualizar la comisión. Verifica el PIN Maestro e intenta nuevamente.')
     }
   }
 
@@ -192,7 +193,7 @@ export default function AdminEquipo() {
           <button
             type="button"
             className={styles.exportPayrollBtn}
-            onClick={() => exportPayrollReport(teamMembers, appointments)}
+            onClick={() => exportPayrollReport(teamMembers, pendingMap)}
             title="Descargar reporte de nómina y comisiones en Excel / CSV"
           >
             <Download size={15} />

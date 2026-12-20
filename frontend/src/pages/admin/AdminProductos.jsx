@@ -16,6 +16,7 @@ import BulkProductUploaderModal from '../../components/admin/BulkProductUploader
 import ResilientImage from '../../components/ui/ResilientImage'
 import styles from './AdminProductos.module.css'
 import { backdropClose } from '../../utils/backdropClose'
+import { notify, confirmDialog } from '../../utils/dialogs'
 
 export default function AdminProductos() {
   const { products, addProduct, bulkAddProducts, updateProduct, deleteProduct, toggleProductAvailability, sellProduct } = useAdmin()
@@ -53,14 +54,14 @@ export default function AdminProductos() {
     const firstAvailable = products.find(p => p.active !== false && Number(p.stock) > 0)
     if (prod) {
       if (prod.active === false || Number(prod.stock) <= 0) {
-        alert(`"${prod.name}" está agotado o desactivado en catálogo.`)
+        notify(`"${prod.name}" está agotado o desactivado en catálogo.`)
         return
       }
       setSaleProductId(prod.id)
     } else if (firstAvailable) {
       setSaleProductId(firstAvailable.id)
     } else {
-      alert('No hay productos con stock disponible para vender.')
+      notify('No hay productos con stock disponible para vender.')
       return
     }
     setSaleQty(1)
@@ -76,11 +77,11 @@ export default function AdminProductos() {
 
     const qty = parseInt(saleQty, 10)
     if (!Number.isInteger(qty) || qty <= 0) {
-      alert('La cantidad a vender debe ser al menos 1 unidad.')
+      notify('La cantidad a vender debe ser al menos 1 unidad.')
       return
     }
     if (qty > (Number(targetProduct.stock) || 0)) {
-      alert(`Stock insuficiente para "${targetProduct.name}". Disponible: ${targetProduct.stock || 0}.`)
+      notify(`Stock insuficiente para "${targetProduct.name}". Disponible: ${targetProduct.stock || 0}.`)
       return
     }
 
@@ -92,7 +93,7 @@ export default function AdminProductos() {
       })
       setShowSaleModal(false)
     } catch (err) {
-      alert(err?.message || 'No se pudo registrar la venta del producto en PostgreSQL.')
+      notify(err?.message || 'No se pudo registrar la venta del producto en PostgreSQL.')
     }
   }
 
@@ -130,19 +131,19 @@ export default function AdminProductos() {
     const numericPrice = parseCOPInput(priceInput)
     if (!name.trim()) return
     if (productActive && !numericPrice) {
-      alert('Para publicar el producto en la tienda, asigna un precio mayor a $0 COP (o desmarca "Publicar en tienda" para guardarlo como borrador).')
+      notify('Para publicar el producto en la tienda, asigna un precio mayor a $0 COP (o desmarca "Publicar en tienda" para guardarlo como borrador).')
       return
     }
 
     const categoryValue = resolveCategoryValue(category, categoryOptions)
     if (!categoryValue) {
-      alert('Escribe o elige una categoría para el producto.')
+      notify('Escribe o elige una categoría para el producto.')
       return
     }
 
     const finalImage = (image || '').trim()
     if (productActive && !finalImage) {
-      alert('Para publicar el producto en la tienda, sube una foto (o desmarca "Visible en la tienda pública" para guardarlo como borrador).')
+      notify('Para publicar el producto en la tienda, sube una foto (o desmarca "Visible en la tienda pública" para guardarlo como borrador).')
       return
     }
 
@@ -168,16 +169,16 @@ export default function AdminProductos() {
       rememberProductCategory(categoryValue)
       setShowModal(false)
     } catch (err) {
-      alert(err?.message || 'Error al guardar producto en el servidor.')
+      notify(err?.message || 'Error al guardar producto en el servidor.')
     }
   }
 
   const handleDelete = async (prod) => {
-    if (window.confirm(`¿Estás seguro de eliminar "${prod.name}" de la tienda?`)) {
+    if (await confirmDialog(`¿Estás seguro de eliminar "${prod.name}" de la tienda?`)) {
       try {
         await deleteProduct(prod.id)
       } catch (err) {
-        alert(err?.message || 'No se pudo eliminar el producto.')
+        notify(err?.message || 'No se pudo eliminar el producto.')
       }
     }
   }
@@ -369,7 +370,7 @@ export default function AdminProductos() {
                       try {
                         await toggleProductAvailability(prod.id)
                       } catch (err) {
-                        alert(err?.message || 'No se pudo cambiar la visibilidad del producto.')
+                        notify(err?.message || 'No se pudo cambiar la visibilidad del producto.')
                       }
                     }}
                     title={!isDraft ? 'Ocultar de la tienda pública' : 'Publicar producto en tienda'}

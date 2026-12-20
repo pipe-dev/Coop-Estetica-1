@@ -5,6 +5,7 @@ import { FaWhatsapp } from 'react-icons/fa6'
 import SectionTitle from './SectionTitle'
 import { useAdmin } from '../../context/AdminContext'
 import styles from './GiftCardCustomizer.module.css'
+import { notify } from '../../utils/dialogs'
 
 const presets = [
   { id: 'dorada', name: 'Experiencia Dorada', value: 150000, color: '#D4AF37' },
@@ -61,12 +62,12 @@ export default function GiftCardCustomizer({ showTitle = true }) {
   const handleBuyWhatsApp = (e) => {
     e.preventDefault()
     if (isCustom && activeValue < 10000) {
-      alert('El valor personalizado mínimo para un Bono de Regalo es de $10.000 COP.')
+      notify('El valor personalizado mínimo para un Bono de Regalo es de $10.000 COP.')
       return
     }
     const cleanPhone = (businessConfig?.whatsappNumber || '').replace(/\D/g, '')
     if (!cleanPhone) {
-      alert('La línea de WhatsApp de la estética aún no ha sido configurada en el panel de administración.')
+      notify('La línea de WhatsApp de la estética aún no ha sido configurada en el panel de administración.')
       return
     }
     const sponsorPhone = '57' + cleanPhone

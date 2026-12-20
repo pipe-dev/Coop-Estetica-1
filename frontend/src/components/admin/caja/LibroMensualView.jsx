@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Calendar, DollarSign, TrendingDown, BookOpen, Printer, Sparkles } from 'lucide-react'
 import { useAdmin } from '../../../context/AdminContext'
 import api from '../../../services/api'
@@ -19,22 +19,27 @@ export default function LibroMensualView() {
   const [loading, setLoading] = useState(false)
   const [offline, setOffline] = useState(false)
 
+  const loadSeq = useRef(0)
   const loadLedger = async (year, month) => {
+    const seq = ++loadSeq.current // solo vale la respuesta más reciente
     setLoading(true)
     setOffline(false)
     try {
       const data = await api.getMonthlyLedger(year, month)
+      if (seq !== loadSeq.current) return
       if (data && !data.error) {
         setLedgerData(data)
       } else {
         setLedgerData(null)
+        setOffline(true)
       }
     } catch (e) {
+      if (seq !== loadSeq.current) return
       console.warn('Servidor no disponible para libro mensual:', e)
       setLedgerData(null)
       setOffline(true)
     } finally {
-      setLoading(false)
+      if (seq === loadSeq.current) setLoading(false)
     }
   }
 
@@ -81,7 +86,7 @@ export default function LibroMensualView() {
             onChange={e => setSelectedYear(parseInt(e.target.value, 10))}
             className={styles.selectInput}
           >
-            {[2025, 2026, 2027].map(y => (
+            {Array.from({ length: 5 }, (_, i) => now.getFullYear() - 3 + i).map(y => (
               <option key={y} value={y}>{y}</option>
             ))}
           </select>
@@ -167,17 +172,17 @@ export default function LibroMensualView() {
                 <React.Fragment key={d.day}>
                   <tr className={d.hasActivity ? styles.ledgerRowActive : styles.ledgerRowEmpty}>
                     <td style={{ fontWeight: 600 }}>{d.date}</td>
-                    <td style={{ textAlign: 'right', fontWeight: d.totalDia > 0 ? 700 : 400 }}>
-                      {d.totalDia > 0 ? formatCOP(d.totalDia) : '-'}
+                    <td style={{ textAlign: 'right', fontWeight: d.totalDia !== 0 ? 700 : 400, color: d.totalDia < 0 ? '#F87171' : 'inherit' }}>
+                      {d.totalDia !== 0 ? formatCOP(d.totalDia) : '-'}
                     </td>
-                    <td style={{ textAlign: 'right', color: d.transaccion > 0 ? '#60A5FA' : 'inherit' }}>
-                      {d.transaccion > 0 ? formatCOP(d.transaccion) : '-'}
+                    <td style={{ textAlign: 'right', color: d.transaccion !== 0 ? '#60A5FA' : 'inherit' }}>
+                      {d.transaccion !== 0 ? formatCOP(d.transaccion) : '-'}
                     </td>
-                    <td style={{ textAlign: 'right', color: d.gastosDia > 0 ? '#F87171' : 'inherit' }}>
-                      {d.gastosDia > 0 ? formatCOP(d.gastosDia) : '-'}
+                    <td style={{ textAlign: 'right', color: d.gastosDia !== 0 ? '#F87171' : 'inherit' }}>
+                      {d.gastosDia !== 0 ? formatCOP(d.gastosDia) : '-'}
                     </td>
-                    <td style={{ textAlign: 'right', color: d.gastosSinRegistrar > 0 ? '#F59E0B' : 'inherit' }}>
-                      {d.gastosSinRegistrar > 0 ? formatCOP(d.gastosSinRegistrar) : '-'}
+                    <td style={{ textAlign: 'right', color: d.gastosSinRegistrar !== 0 ? '#F59E0B' : 'inherit' }}>
+                      {d.gastosSinRegistrar !== 0 ? formatCOP(d.gastosSinRegistrar) : '-'}
                     </td>
                     <td style={{ textAlign: 'right' }} className={d.efectivoDia < 0 ? styles.negVal : (d.efectivoDia > 0 ? styles.posVal : '')}>
                       {d.efectivoDia !== 0 ? formatCOP(d.efectivoDia) : '-'}

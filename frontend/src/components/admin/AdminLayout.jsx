@@ -66,7 +66,7 @@ export default function AdminLayout({ adminTabs = [] }) {
   const [isMoreOpen, setIsMoreOpen] = useState(false)
   const [showSpecialistPickerModal, setShowSpecialistPickerModal] = useState(false)
 
-  const { activeCashSession, currentUserRole, currentSpecialistId, setCurrentSpecialistId, teamMembers = [] } = useAdmin()
+  const { syncFailed, refreshData, activeCashSession, currentUserRole, currentSpecialistId, setCurrentSpecialistId, teamMembers = [] } = useAdmin()
   const isSpecialist = currentUserRole === 'SPECIALIST'
   const prevRoleRef = useRef(currentUserRole)
 
@@ -311,6 +311,12 @@ export default function AdminLayout({ adminTabs = [] }) {
 
         {/* MAIN PAGE CONTENT */}
         <main ref={mainContentRef} className={styles.mainContent}>
+          {syncFailed && (
+            <div role="alert" style={{ background: '#5a1d14', color: '#ffd9d2', border: '1px solid #c0392b', borderRadius: 10, padding: '10px 14px', margin: '0 0 14px', display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', fontSize: '0.88rem' }}>
+              <span>Sin conexión con el servidor: lo que ves puede estar desactualizado. No registres cobros hasta que desaparezca este aviso.</span>
+              <button type="button" onClick={() => refreshData()} style={{ background: '#D4AF37', color: '#111', border: 'none', borderRadius: 8, padding: '6px 12px', fontWeight: 700, cursor: 'pointer' }}>Reintentar</button>
+            </div>
+          )}
           {adminTabs.length > 0 ? (
             adminTabs
               .filter(tab => visitedPaths.includes(tab.path))

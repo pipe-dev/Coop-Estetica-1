@@ -4,6 +4,7 @@ import { AlertTriangle, X, ShieldAlert, Ban, Calendar, User, Clock } from 'lucid
 import { useAdmin } from '../../context/AdminContext'
 import styles from './CancelAppointmentModal.module.css'
 import { backdropClose } from '../../utils/backdropClose'
+import { notify } from '../../utils/dialogs'
 
 export default function CancelAppointmentModal({ appointment, onClose }) {
   const { teamMembers = [], cancelAppointment, currentUserRole } = useAdmin()
@@ -27,7 +28,7 @@ export default function CancelAppointmentModal({ appointment, onClose }) {
     // Si la cita está pagada, la dueña debe autenticar con PIN Maestro para crear el contra-asiento.
     if (isPaid && !ownerPin.trim()) {
       setShowOwnerPin(true)
-      alert('Esta cita ya fue pagada. Para anularla escribe el PIN Maestro; el cobro no se borra, se registra el movimiento contrario.')
+      notify('Esta cita ya fue pagada. Para anularla escribe el PIN Maestro; el cobro no se borra, se registra el movimiento contrario.')
       return
     }
 
@@ -40,10 +41,10 @@ export default function CancelAppointmentModal({ appointment, onClose }) {
         ...(ownerPin.trim() ? { ownerPin: ownerPin.trim() } : {}),
       })
 
-      alert(`¡Cita de "${appointment.clientName}" anulada correctamente! Se ha registrado el evento de auditoría en el Historial.`)
+      notify(`¡Cita de "${appointment.clientName}" anulada correctamente! Se ha registrado el evento de auditoría en el Historial.`)
       onClose()
     } catch (err) {
-      alert(err?.message || 'No se pudo anular la cita en el servidor. Verifica permisos y conexión.')
+      notify(err?.message || 'No se pudo anular la cita en el servidor. Verifica permisos y conexión.')
     } finally {
       setIsSubmitting(false)
     }

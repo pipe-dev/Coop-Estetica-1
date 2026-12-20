@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { 
   Calendar, 
@@ -18,6 +18,7 @@ import api from '../../../services/api'
 import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString } from '../../../utils/currencyUtils'
 import styles from './PlanillaDiariaView.module.css'
 import { backdropClose } from '../../../utils/backdropClose'
+import { notify } from '../../../utils/dialogs'
 
 export default function PlanillaDiariaView() {
   const { appointments, transactions, teamMembers, serviceCategories, addTransaction } = useAdmin()
@@ -25,6 +26,7 @@ export default function PlanillaDiariaView() {
   const [matrixData, setMatrixData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [offline, setOffline] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   // Modales
   const [showExpenseModal, setShowExpenseModal] = useState(false)
@@ -38,22 +40,27 @@ export default function PlanillaDiariaView() {
   const [advanceNotes, setAdvanceNotes] = useState('')
 
   // Cargar datos en vivo desde el Backend
+  const loadSeq = useRef(0)
   const loadDailyMatrix = async (date) => {
+    const seq = ++loadSeq.current // solo vale la respuesta más reciente
     setLoading(true)
     setOffline(false)
     try {
       const data = await api.getDailyMatrix(date)
+      if (seq !== loadSeq.current) return
       if (data && !data.error) {
         setMatrixData(data)
       } else {
         setMatrixData(null)
+        setOffline(true)
       }
     } catch (e) {
+      if (seq !== loadSeq.current) return
       console.warn('Servidor no disponible para planilla diaria:', e)
       setMatrixData(null)
       setOffline(true)
     } finally {
-      setLoading(false)
+      if (seq === loadSeq.current) setLoading(false)
     }
   }
 
@@ -85,8 +92,9 @@ export default function PlanillaDiariaView() {
   const handleCreateExpenseSubmit = async (e) => {
     e.preventDefault()
     const amt = parseCOPInput(expenseAmount)
-    if (!amt || !expenseDesc) return
-
+    if (!amt || !expenseDesc || saving) return
+    setSaving(true)
+    try {
     const saved = await api.createCashExpense({
       amount: amt,
       description: expenseDesc,
@@ -96,7 +104,7 @@ export default function PlanillaDiariaView() {
     })
 
     const newTx = {
-      id: saved?.id || `tx-exp-${Date.now()}`,
+      id: saved?.id,
       type: 'Egreso',
       amount: amt,
       description: expenseDesc,
@@ -105,20 +113,26 @@ export default function PlanillaDiariaView() {
       date: selectedDate
     }
 
-    addTransaction(newTx, { skipApi: true })
+    if (newTx.id) addTransaction(newTx, { skipApi: true })
 
     setShowExpenseModal(false)
     setExpenseAmount('')
     setExpenseDesc('')
     loadDailyMatrix(selectedDate)
+    } catch (err) {
+      notify(err?.message || 'No se pudo guardar el gasto. Revisa tu conexión: no quedó registrado.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleCreateAdvanceSubmit = async (e) => {
     e.preventDefault()
     const amt = parseCOPInput(advanceAmount)
     const spec = specialists.find(s => s.id === advanceSpecId)
-    if (!amt || !spec) return
-
+    if (!amt || !spec || saving) return
+    setSaving(true)
+    try {
     const saved = await api.createCashAdvance({
       specialistId: spec.id,
       specialistName: spec.name,
@@ -128,7 +142,7 @@ export default function PlanillaDiariaView() {
     })
 
     const newTx = {
-      id: saved?.id || `tx-adv-${Date.now()}`,
+      id: saved?.id,
       type: 'Egreso',
       amount: amt,
       description: advanceNotes ? `Anticipo a ${spec.name}: ${advanceNotes}` : `Anticipo de caja a ${spec.name}`,
@@ -139,12 +153,17 @@ export default function PlanillaDiariaView() {
       date: selectedDate
     }
 
-    addTransaction(newTx, { skipApi: true })
+    if (newTx.id) addTransaction(newTx, { skipApi: true })
 
     setShowAdvanceModal(false)
     setAdvanceAmount('')
     setAdvanceNotes('')
     loadDailyMatrix(selectedDate)
+    } catch (err) {
+      notify(err?.message || 'No se pudo guardar el anticipo. Revisa tu conexión: no quedó registrado.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -508,7 +527,7 @@ export default function PlanillaDiariaView() {
                   <button type="button" className={styles.secondaryBtn} onClick={() => setShowExpenseModal(false)}>
                     Cancelar
                   </button>
-                  <button type="submit" className={styles.primaryGoldBtn}>
+                  <button type="submit" className={styles.primaryGoldBtn} disabled={saving}>
                     Guardar Gasto
                   </button>
                 </div>
@@ -570,7 +589,7 @@ export default function PlanillaDiariaView() {
                   <button type="button" className={styles.secondaryBtn} onClick={() => setShowAdvanceModal(false)}>
                     Cancelar
                   </button>
-                  <button type="submit" className={styles.primaryGoldBtn}>
+                  <button type="submit" className={styles.primaryGoldBtn} disabled={saving}>
                     Registrar Anticipo
                   </button>
                 </div>

@@ -21,6 +21,7 @@ import { sendChatMessageToCopilot, cleanAndNormalizeVoiceText } from '../../serv
 import { authFetch, getApiBaseUrl } from '../../services/api'
 import { getLocalDateString } from '../../utils/currencyUtils'
 import styles from './AdminAiCopilot.module.css'
+import { notify } from '../../utils/dialogs'
 
 /**
  * Limpia etiquetas Markdown, emojis y bloques técnicos para una locución fluida,
@@ -893,7 +894,7 @@ export default function AdminAiCopilot() {
   const handleVoiceInput = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!SpeechRecognition) {
-      alert('🎙️ En iPhone / Safari por red local (HTTP), Apple restringe el micrófono web directo por seguridad.\n\n💡 Tip Pro: Toca el campo de texto y pulsa el botón de micrófono del teclado de tu iPhone para dictarle a Catheryne en tiempo real.')
+      notify('🎙️ En iPhone / Safari por red local (HTTP), Apple restringe el micrófono web directo por seguridad.\n\n💡 Tip Pro: Toca el campo de texto y pulsa el botón de micrófono del teclado de tu iPhone para dictarle a Catheryne en tiempo real.')
       return
     }
 
@@ -951,7 +952,7 @@ export default function AdminAiCopilot() {
         setIsListening(false)
         setVoiceInterim('')
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-          alert('🎙️ Safari en red local HTTP restringe el micrófono web por seguridad de iOS.\n\n💡 Tip Pro: Toca el campo de texto y pulsa el botón de micrófono del teclado de tu iPhone (Dictado de iOS). ¡Es instantáneo y 100% preciso!')
+          notify('🎙️ Safari en red local HTTP restringe el micrófono web por seguridad de iOS.\n\n💡 Tip Pro: Toca el campo de texto y pulsa el botón de micrófono del teclado de tu iPhone (Dictado de iOS). ¡Es instantáneo y 100% preciso!')
         }
       }
 

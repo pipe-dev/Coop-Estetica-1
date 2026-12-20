@@ -33,6 +33,7 @@ import LibroMensualView from '../../components/admin/caja/LibroMensualView'
 import FlujoCategoriasView from '../../components/admin/caja/FlujoCategoriasView'
 import styles from './AdminCaja.module.css'
 import { backdropClose } from '../../utils/backdropClose'
+import { notify, promptDialog } from '../../utils/dialogs'
 
 export default function AdminCaja() {
   const [selectedAnalyticsCard, setSelectedAnalyticsCard] = useState(null)
@@ -156,7 +157,7 @@ export default function AdminCaja() {
     if (!parsedAmount || !description || isSavingTx) return
     const isWorkerPayment = type === 'Egreso' && category === 'Pago a Trabajadora'
     if (isWorkerPayment && !advanceSpecialistId) {
-      alert('Elige a qué especialista se le entrega el dinero: se registra como anticipo y se descuenta de su próxima nómina.')
+      notify('Elige a qué especialista se le entrega el dinero: se registra como anticipo y se descuenta de su próxima nómina.')
       return
     }
 
@@ -176,7 +177,7 @@ export default function AdminCaja() {
       setDescription('')
       setAdvanceSpecialistId('')
     } catch (err) {
-      alert(err?.message || 'Error al guardar el movimiento en Caja.')
+      notify(err?.message || 'Error al guardar el movimiento en Caja.')
     } finally {
       setIsSavingTx(false)
     }
@@ -194,7 +195,7 @@ export default function AdminCaja() {
       })
       setShowOpenModal(false)
     } catch (err) {
-      alert(err?.message || 'No se pudo abrir la sesión de caja.')
+      notify(err?.message || 'No se pudo abrir la sesión de caja.')
     }
   }
 
@@ -211,7 +212,7 @@ export default function AdminCaja() {
     e.preventDefault()
     const parsed = parseCOPInput(actualCashInput)
     if (parsed === undefined || isNaN(parsed) || parsed < 0) {
-      alert('Por favor ingresa el valor de efectivo físico contado en caja.')
+      notify('Por favor ingresa el valor de efectivo físico contado en caja.')
       return
     }
     setCloseStep('audit_reveal')
@@ -241,12 +242,12 @@ export default function AdminCaja() {
             reason: closeResolutionReason || (serverDiff < 0 ? `Faltante de turno: -$${Math.abs(serverDiff).toLocaleString()} COP` : `Sobrante de turno: +$${serverDiff.toLocaleString()} COP`),
             resolvedBy: closeAuthorizedBy || 'Catheryne Ríos (Propietaria)'
           })
-          alert('¡Cierre y Auditoría finalizados! Se ha registrado el descuadre de forma inmutable en el Historial.')
+          notify('¡Cierre y Auditoría finalizados! Se ha registrado el descuadre de forma inmutable en el Historial.')
         } else {
-          alert(`Caja cerrada con diferencia de ${serverDiff < 0 ? '-' : '+'}$${Math.abs(serverDiff).toLocaleString()} COP. Queda en estado "Pendiente Reconciliación" para revisión de la Propietaria.`)
+          notify(`Caja cerrada con diferencia de ${serverDiff < 0 ? '-' : '+'}$${Math.abs(serverDiff).toLocaleString()} COP. Queda en estado "Pendiente Reconciliación" para revisión de la Propietaria.`)
         }
       } else {
-        alert('🎉 ¡Caja Cerrada con éxito! Cuadre perfecto sin diferencias.')
+        notify('🎉 ¡Caja Cerrada con éxito! Cuadre perfecto sin diferencias.')
       }
 
       setShowCloseModal(false)
@@ -255,19 +256,19 @@ export default function AdminCaja() {
       setCloseNotes('')
       setCloseResolutionReason('')
     } catch (err) {
-      alert(err?.message || 'Error al cerrar o reconciliar el turno de caja.')
+      notify(err?.message || 'Error al cerrar o reconciliar el turno de caja.')
     }
   }
 
   const handleVoidTx = async (t) => {
-    const reason = window.prompt(`Vas a anular: ${t.description} ($${Number(t.amount || 0).toLocaleString()}).
+    const reason = await promptDialog(`Vas a anular: ${t.description} ($${Number(t.amount || 0).toLocaleString()}).
 El movimiento no se borra: se registra el contrario. ¿Por qué?`)
     if (!reason || !reason.trim()) return
     try {
       await api.voidCashTransaction(t.id, reason.trim())
       await refreshData()
     } catch (err) {
-      alert(err?.message || 'No se pudo anular el movimiento.')
+      notify(err?.message || 'No se pudo anular el movimiento.')
     }
   }
 
@@ -287,7 +288,7 @@ El movimiento no se borra: se registra el contrario. ¿Por qué?`)
       setReconcilingSession(null)
       setResolutionReason('')
     } catch (err) {
-      alert(err?.message || 'Solo la Propietaria (OWNER) puede reconciliar descuadres de caja.')
+      notify(err?.message || 'Solo la Propietaria (OWNER) puede reconciliar descuadres de caja.')
     }
   }
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Layers, Plus, Calendar, TrendingUp, TrendingDown, Printer } from 'lucide-react'
 import { useAdmin } from '../../../context/AdminContext'
@@ -6,11 +6,12 @@ import api from '../../../services/api'
 import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString } from '../../../utils/currencyUtils'
 import styles from './FlujoCategoriasView.module.css'
 import { backdropClose } from '../../../utils/backdropClose'
+import { notify } from '../../../utils/dialogs'
 
 export default function FlujoCategoriasView() {
   const { appointments, transactions, serviceCategories, addTransaction } = useAdmin()
 
-  // Fechas: por defecto los últimos 7 días en hora local
+  // Fechas: por defecto los últimos 7 días (hoy y los 6 anteriores), en hora local
   const today = new Date()
   const sevenDaysAgo = new Date()
   sevenDaysAgo.setDate(today.getDate() - 6)
@@ -20,28 +21,34 @@ export default function FlujoCategoriasView() {
   const [flowData, setFlowData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [offline, setOffline] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   // Modal para registrar salida / compra de insumos de una categoría
   const [selectedCatForExpense, setSelectedCatForExpense] = useState(null)
   const [expenseAmount, setExpenseAmount] = useState('')
   const [expenseDesc, setExpenseDesc] = useState('')
 
+  const loadSeq = useRef(0)
   const loadFlow = async (start, end) => {
+    const seq = ++loadSeq.current // solo vale la respuesta más reciente
     setLoading(true)
     setOffline(false)
     try {
       const data = await api.getCategoryFlow(start, end)
+      if (seq !== loadSeq.current) return
       if (data && !data.error) {
         setFlowData(data)
       } else {
         setFlowData(null)
+        setOffline(true)
       }
     } catch (e) {
+      if (seq !== loadSeq.current) return
       console.warn('Servidor no disponible para flujo por categorías:', e)
       setFlowData(null)
       setOffline(true)
     } finally {
-      setLoading(false)
+      if (seq === loadSeq.current) setLoading(false)
     }
   }
 
@@ -57,8 +64,9 @@ export default function FlujoCategoriasView() {
   const handleCreateCategoryExpenseSubmit = async (e) => {
     e.preventDefault()
     const amt = parseCOPInput(expenseAmount)
-    if (!amt || !expenseDesc || !selectedCatForExpense) return
-
+    if (!amt || !expenseDesc || !selectedCatForExpense || saving) return
+    setSaving(true)
+    try {
     const saved = await api.createCashExpense({
       amount: amt,
       description: expenseDesc,
@@ -66,11 +74,11 @@ export default function FlujoCategoriasView() {
       serviceCategoryId: selectedCatForExpense.id,
       serviceCategoryName: selectedCatForExpense.name,
       paymentMethod: 'Efectivo',
-      date: endDate
+      date: endDate > getLocalDateString() ? getLocalDateString() : endDate
     })
 
     const newTx = {
-      id: saved?.id || `tx-cat-${Date.now()}`,
+      id: saved?.id,
       type: 'Egreso',
       amount: amt,
       description: expenseDesc,
@@ -81,12 +89,17 @@ export default function FlujoCategoriasView() {
       date: endDate
     }
 
-    addTransaction(newTx, { skipApi: true })
+    if (newTx.id) addTransaction(newTx, { skipApi: true })
 
     setSelectedCatForExpense(null)
     setExpenseAmount('')
     setExpenseDesc('')
     loadFlow(startDate, endDate)
+    } catch (err) {
+      notify(err?.message || 'No se pudo guardar la compra. Revisa tu conexión: no quedó registrada.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   // Atajos de rango
@@ -139,8 +152,11 @@ export default function FlujoCategoriasView() {
             onChange={e => setEndDate(e.target.value)}
             className={styles.dateInput}
           />
+          <button type="button" className={styles.quickBtn} onClick={() => { const t = new Date(); const f = new Date(); f.setDate(t.getDate() - 6); setStartDate(getLocalDateString(f)); setEndDate(getLocalDateString(t)) }}>
+            Últimos 7 días
+          </button>
           <button type="button" className={styles.quickBtn} onClick={setRangeThisWeek}>
-            Esta Semana
+            Esta semana (lun-hoy)
           </button>
           <button type="button" className={styles.quickBtn} onClick={setRangeThisMonth}>
             Este Mes
@@ -237,11 +253,11 @@ export default function FlujoCategoriasView() {
                   {rowsList.map((r, idx) => (
                     <tr key={idx}>
                       <td style={{ color: '#888' }}>{r.date}</td>
-                      <td style={{ textAlign: 'right', color: r.income > 0 ? '#60A5FA' : '#555', fontWeight: r.income > 0 ? 600 : 400 }}>
-                        {r.income > 0 ? formatCOP(r.income) : '-'}
+                      <td style={{ textAlign: 'right', color: r.income < 0 ? '#F87171' : r.income !== 0 ? '#60A5FA' : '#555', fontWeight: r.income !== 0 ? 600 : 400 }}>
+                        {r.income !== 0 ? formatCOP(r.income) : '-'}
                       </td>
-                      <td style={{ textAlign: 'right', color: r.expense > 0 ? '#F87171' : '#555', fontWeight: r.expense > 0 ? 600 : 400 }}>
-                        {r.expense > 0 ? formatCOP(r.expense) : '-'}
+                      <td style={{ textAlign: 'right', color: r.expense !== 0 ? '#F87171' : '#555', fontWeight: r.expense !== 0 ? 600 : 400 }}>
+                        {r.expense !== 0 ? formatCOP(r.expense) : '-'}
                       </td>
                       <td style={{ fontSize: '0.74rem', color: '#A3A3A3', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {r.desc}
@@ -307,6 +323,7 @@ export default function FlujoCategoriasView() {
                   </button>
                   <button 
                     type="submit" 
+                    disabled={saving}
                     style={{
                       background: 'linear-gradient(135deg, #D4AF37 0%, #AA820A 100%)',
                       color: '#0B0B0D',

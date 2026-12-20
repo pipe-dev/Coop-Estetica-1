@@ -29,6 +29,7 @@ import { api } from '../../services/api'
 import { useAdmin } from '../../context/AdminContext'
 import styles from './AdminTelemetria.module.css'
 import { backdropClose } from '../../utils/backdropClose'
+import { confirmDialog } from '../../utils/dialogs'
 
 export default function AdminTelemetria() {
   const { currentUserRole, businessConfig } = useAdmin()
@@ -350,7 +351,7 @@ export default function AdminTelemetria() {
   // PURGAR LOGS O LIMPIAR TODO
   // ----------------------------------------------------
   const handlePurgeLogs = async (clearAll = false) => {
-    const confirmPurge = window.confirm(
+    const confirmPurge = await confirmDialog(
       clearAll
         ? '¿Deseas restablecer y borrar TODOS los logs del sistema? Esto devolverá el estado de salud a SISTEMA ÓPTIMO.'
         : '¿Deseas purgar los logs de más de 30 días para mantener el almacenamiento óptimo de costo cero?'

@@ -60,6 +60,21 @@ const initialNotifications = []
 const initialCashSessions = []
 const initialClients = []
 
+// Pide varias cosas a la vez sin que una caída tumbe a las demás.
+// Si alguna petición real falla o vuelve vacía por error, avisa para mostrar el aviso de conexión.
+const settleAll = async (onFailure, items) => {
+  const results = await Promise.allSettled(items.map(item => Promise.resolve(item)))
+  let failed = false
+  const values = results.map((r, i) => {
+    const asked = items[i] !== null && items[i] !== undefined && items[i] !== false
+    if (r.status === 'rejected') { if (asked) failed = true; return null }
+    if (asked && (r.value === null || r.value === undefined)) failed = true
+    return r.value
+  })
+  onFailure(failed)
+  return values
+}
+
 const sanitizeConfigForStorage = (cfg = {}) => {
   const {
     masterPin,
@@ -238,6 +253,8 @@ export function AdminProvider({ children }) {
   }
 
   // Sincronización Viva con PostgreSQL en Supabase
+  const [syncFailed, setSyncFailed] = useState(false)
+
   const refreshData = async () => {
     lastRefreshAtRef.current = Date.now()
     try {
@@ -311,7 +328,7 @@ export function AdminProvider({ children }) {
             livePayroll,
             liveApps,
             liveAdminAnnouncements
-          ] = await Promise.all([
+          ] = await settleAll(setSyncFailed, [
             isOwner && api.getAdminConfig ? api.getAdminConfig() : null,
             canReadOps && api.getAdminCategories ? api.getAdminCategories() : null,
             canReadOps && api.getAdminTeam ? api.getAdminTeam() : null,
@@ -999,7 +1016,8 @@ export function AdminProvider({ children }) {
 
       // Refresco de Base de Datos & Estado de Conexión
       refreshData,
-      backendWaking
+      backendWaking,
+      syncFailed
     }}>
       {children}
     </AdminContext.Provider>
@@ -1058,6 +1076,7 @@ const defaultAdminContextFallback = {
   deleteClient: () => {},
   refreshData: () => {},
   backendWaking: false,
+  syncFailed: false,
   memberships: [],
   closedDates: []
 }

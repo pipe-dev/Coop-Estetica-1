@@ -11,6 +11,8 @@ import { getLocalDateString, toBogotaDateString } from './currencyUtils'
 // se anteponen con una comilla simple para que se traten como texto.
 function escapeCSVValue(val) {
   if (val === null || val === undefined) return '""'
+  // Un número negativo (una anulación, un faltante) es un número: no se convierte en texto.
+  if (typeof val === 'number' && Number.isFinite(val)) return '"' + val + '"'
   let stringVal = String(val)
   // Fórmula inyección guard
   if (/^[=+\-@\t\r]/.test(stringVal)) {
@@ -186,52 +188,48 @@ export function exportClientsDirectory(clients, appointments = []) {
  * Export Formatter: Nómina & Comisiones de Especialistas.
  * Usa la comisión real congelada en cada cita y descuenta anticipos registrados.
  */
-export function exportPayrollReport(teamMembers, appointments = [], transactions = []) {
+export function exportPayrollReport(teamMembers, pendingMap = {}) {
   const headers = [
     'ID Especialista',
     'Nombre Completo',
     'Especialidad / Rol',
     '% Comisión Asignado',
-    'Citas Pagadas Atendidas',
+    'Citas Pagadas Pendientes de Nómina',
     'Total Facturado Bruto ($ COP)',
-    'Comisión Real ($ COP)',
+    'Comisión ($ COP)',
+    'Citas anuladas ya pagadas ($ COP)',
     'Anticipos Descontados ($ COP)',
+    'Saldo anterior ($ COP)',
     'Pago Neto Nómina ($ COP)',
     'Retención Estética ($ COP)'
   ]
 
+  // Las cifras vienen del servidor: son las mismas que se pagan al liquidar.
   const rows = teamMembers.map(m => {
-    const validApps = appointments.filter(a => a.specialistId === m.id && a.status === 'Pagada')
-    const totalGenerated = validApps.reduce((acc, a) => acc + (Number(a.price) || 0), 0)
-    const rate = Number(m.commissionRate) || 0
-    // Comisión real congelada en la cita (no tasa fija)
-    const commissionReal = validApps.reduce((acc, a) => acc + (Number(a.commissionAmount) || 0), 0)
-    // Anticipos de este especialista (transacciones de categoría Anticipo Especialista)
-    const advances = transactions
-      .filter(t => t.specialistId === m.id && t.category === 'Anticipo Especialista')
-      .reduce((acc, t) => acc + (Number(t.amount) || 0), 0)
-    const netPay = Math.max(0, commissionReal - advances)
-    const salonRetention = Math.max(0, totalGenerated - commissionReal)
-
+    const p = pendingMap[m.id]
+    if (!p) {
+      return [m.id || 'N/A', m.name || '', m.role || '', `${Number(m.commissionRate) || 0}%`, 'SIN DATOS', '', '', '', '', '', '', '']
+    }
     return [
       m.id || 'N/A',
       m.name || '',
       m.role || '',
-      `${rate}%`,
-      validApps.length,
-      totalGenerated,
-      commissionReal,
-      -advances,
-      netPay,
-      salonRetention
+      `${Number(m.commissionRate) || 0}%`,
+      p.services.length,
+      p.grossRevenue,
+      p.commissionEarned,
+      -p.reversalsDeducted,
+      -p.advancesDeducted,
+      p.previousBalance,
+      p.toPay,
+      Math.max(0, p.grossRevenue - p.commissionEarned)
     ]
   })
 
-  const dateStamp = bogotaDateStamp()
   downloadCSV({
     headers,
     rows,
-    filename: `Reporte_Nomina_Comisiones_${dateStamp}.csv`
+    filename: `Reporte_Nomina_Comisiones_${bogotaDateStamp()}.csv`
   })
 }
 

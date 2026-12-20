@@ -8,6 +8,7 @@ import { exportClientsDirectory } from '../../utils/exportUtils'
 import { getLocalDateString } from '../../utils/currencyUtils'
 import styles from './AdminClientes.module.css'
 import { backdropClose } from '../../utils/backdropClose'
+import { notify, confirmDialog } from '../../utils/dialogs'
 
 export default function AdminClientes() {
   const { clients, appointments, addClient, updateClient, deleteClient } = useAdmin()
@@ -102,21 +103,21 @@ export default function AdminClientes() {
   }
 
   const handleDeleteClient = async (client) => {
-    if (!window.confirm(`¿Estás segura de eliminar a "${client.name}" del directorio CRM?`)) return
+    if (!await confirmDialog(`¿Estás segura de eliminar a "${client.name}" del directorio CRM?`)) return
     try {
       await deleteClient(client.id)
       if (remoteSearchClients) {
         setRemoteSearchClients(prev => (prev || []).filter(c => c.id !== client.id))
       }
     } catch (err) {
-      alert(err?.message || 'Error al eliminar clienta.')
+      notify(err?.message || 'Error al eliminar clienta.')
     }
   }
 
   const handleAddSubmit = async (e) => {
     e.preventDefault()
     if (!name.trim() || !phone.trim()) {
-      alert('El nombre y teléfono de la clienta son obligatorios.')
+      notify('El nombre y teléfono de la clienta son obligatorios.')
       return
     }
 
@@ -148,7 +149,7 @@ export default function AdminClientes() {
       setNotes('')
       setShowAddModal(false)
     } catch (err) {
-      alert(err?.message || 'Error al guardar ficha de la clienta.')
+      notify(err?.message || 'Error al guardar ficha de la clienta.')
     }
   }
 

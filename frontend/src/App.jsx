@@ -56,6 +56,7 @@ const AdminClientes = lazyWithRetry(() => import('./pages/admin/AdminClientes'))
 const AdminProductos = lazyWithRetry(() => import('./pages/admin/AdminProductos'))
 const AdminConfiguracion = lazyWithRetry(() => import('./pages/admin/AdminConfiguracion'))
 const AdminTelemetria = lazyWithRetry(() => import('./pages/admin/AdminTelemetria'))
+import DialogHost from './components/ui/DialogHost'
 const AdminUsuarios = lazyWithRetry(() => import('./pages/admin/AdminUsuarios'))
 
 const ADMIN_ROUTE_TABS = [
@@ -125,6 +126,7 @@ function App() {
   return (
     <>
       <ScrollToTop />
+      <DialogHost />
       {showNavbar && <Navbar />}
       <ErrorBoundary>
         <Suspense fallback={<RouteFallback />}>

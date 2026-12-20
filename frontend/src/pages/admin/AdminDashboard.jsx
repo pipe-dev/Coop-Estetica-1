@@ -7,6 +7,7 @@ import ExecutiveAnalyticsModal from '../../components/admin/ExecutiveAnalyticsMo
 import ConfirmSaleModal from '../../components/admin/ConfirmSaleModal'
 import CancelAppointmentModal from '../../components/admin/CancelAppointmentModal'
 import styles from './AdminDashboard.module.css'
+import { notify, confirmDialog } from '../../utils/dialogs'
 
 export default function AdminDashboard() {
   const { appointments, transactions, cashSummary, deleteAppointment, payAppointment, addTransaction } = useAdmin()
@@ -116,8 +117,8 @@ export default function AdminDashboard() {
                           <button
                             type="button"
                             className={styles.deleteMiniBtn}
-                            onClick={() => {
-                              if (window.confirm(`¿Eliminar bloqueo de horario (${app.time})?`)) {
+                            onClick={async () => {
+                              if (await confirmDialog(`¿Eliminar bloqueo de horario (${app.time})?`)) {
                                 deleteAppointment(app.id)
                               }
                             }}
@@ -219,7 +220,7 @@ export default function AdminDashboard() {
       setQuickDesc('')
       setShowQuickSaleModal(false)
     } catch (err) {
-      alert(err?.message || 'Error al registrar venta exprés.')
+      notify(err?.message || 'Error al registrar venta exprés.')
     }
   }
 

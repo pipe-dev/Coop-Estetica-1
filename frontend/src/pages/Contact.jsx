@@ -20,6 +20,7 @@ import { FaWhatsapp, FaInstagram, FaFacebook, FaTiktok } from 'react-icons/fa6'
 import { useAdmin } from '../context/AdminContext'
 import styles from './Contact.module.css'
 import { backdropClose } from '../utils/backdropClose'
+import { notify } from '../utils/dialogs'
 
 const fadeInUp = {
   hidden: { opacity: 0, y: 30 },
@@ -184,7 +185,7 @@ function Contact() {
     setFormSent(true)
 
     if (!sponsorPhone) {
-      alert('La línea de WhatsApp del patrocinador aún no ha sido configurada en el panel administrativo.')
+      notify('La línea de WhatsApp del patrocinador aún no ha sido configurada en el panel administrativo.')
       setFormSent(false)
       return
     }

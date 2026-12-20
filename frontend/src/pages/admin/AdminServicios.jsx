@@ -21,6 +21,7 @@ import { formatCOP, formatCOPInput, parseCOPInput } from '../../utils/currencyUt
 import ImageUploader from '../../components/admin/ImageUploader'
 import styles from './AdminServicios.module.css'
 import { backdropClose } from '../../utils/backdropClose'
+import { notify, confirmDialog } from '../../utils/dialogs'
 
 const NEW_CATEGORY_VALUE = '__new__'
 const LAST_SERVICE_CATEGORY_KEY = 'spa_last_service_category'
@@ -129,7 +130,7 @@ export default function AdminServicios() {
       if (serviceCategoryId === NEW_CATEGORY_VALUE) {
         const typed = newCategoryName.trim().replace(/\s+/g, ' ')
         if (!typed) {
-          alert('Escribe el nombre de la nueva categoría.')
+          notify('Escribe el nombre de la nueva categoría.')
           return
         }
         const existing = serviceCategories.find(c => c.name.trim().toLowerCase() === typed.toLowerCase())
@@ -151,7 +152,7 @@ export default function AdminServicios() {
       setNewCategoryName('')
       setShowServiceModal(false)
     } catch (err) {
-      alert(err?.message || 'Error al guardar servicio en PostgreSQL.')
+      notify(err?.message || 'Error al guardar servicio en PostgreSQL.')
     }
   }
 
@@ -279,8 +280,8 @@ export default function AdminServicios() {
 
                   <button
                     className={styles.deleteCardBtn}
-                    onClick={() => {
-                      if (window.confirm(`¿Deseas eliminar el servicio "${s.name}"?`)) {
+                    onClick={async () => {
+                      if (await confirmDialog(`¿Deseas eliminar el servicio "${s.name}"?`)) {
                         deleteService(s.id)
                       }
                     }}
@@ -359,8 +360,8 @@ export default function AdminServicios() {
 
                   <button 
                     className={`${styles.categoryActionBtn} ${styles.btnDanger}`}
-                    onClick={() => {
-                      if (window.confirm(`¿Deseas eliminar la categoría "${cat.name}" y todos sus servicios asociados?`)) {
+                    onClick={async () => {
+                      if (await confirmDialog(`¿Deseas eliminar la categoría "${cat.name}" y todos sus servicios asociados?`)) {
                         deleteCategory(cat.id)
                       }
                     }}

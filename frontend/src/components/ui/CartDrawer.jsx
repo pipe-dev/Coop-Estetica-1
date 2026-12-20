@@ -6,6 +6,7 @@ import { useCart } from '../../context/CartContext'
 import { useAdmin } from '../../context/AdminContext'
 import styles from './CartDrawer.module.css'
 import { backdropClose } from '../../utils/backdropClose'
+import { notify } from '../../utils/dialogs'
 
 export default function CartDrawer() {
   const {
@@ -30,7 +31,7 @@ export default function CartDrawer() {
 
     const cleanPhone = (businessConfig?.whatsappNumber || '').replace(/\D/g, '')
     if (!cleanPhone) {
-      alert('La línea de WhatsApp de la estética aún no ha sido registrada en el panel de administración.')
+      notify('La línea de WhatsApp de la estética aún no ha sido registrada en el panel de administración.')
       return
     }
 

@@ -34,6 +34,7 @@ import { useAdmin } from '../../context/AdminContext'
 import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString } from '../../utils/currencyUtils'
 import styles from './AdminConfiguracion.module.css'
 import { backdropClose } from '../../utils/backdropClose'
+import { notify, confirmDialog } from '../../utils/dialogs'
 
 export default function AdminConfiguracion() {
   const { 
@@ -149,7 +150,7 @@ export default function AdminConfiguracion() {
       setSavedSuccess(true)
       setTimeout(() => setSavedSuccess(false), 3500)
     } catch (err) {
-      alert(err?.message || 'Error al guardar configuración en el servidor.')
+      notify(err?.message || 'Error al guardar configuración en el servidor.')
     }
   }
 
@@ -269,7 +270,7 @@ export default function AdminConfiguracion() {
   const handleAddClosedDate = (e) => {
     e.preventDefault()
     if (!newCloseDate) {
-      alert('Por favor selecciona una fecha en el calendario.')
+      notify('Por favor selecciona una fecha en el calendario.')
       return
     }
 
@@ -314,8 +315,8 @@ export default function AdminConfiguracion() {
     setShowPlanModal(true)
   }
 
-  const handleDeletePlan = (id, name) => {
-    if (window.confirm(`¿Estás segura de eliminar el plan de membresía "${name}"?`)) {
+  const handleDeletePlan = async (id, name) => {
+    if (await confirmDialog(`¿Estás segura de eliminar el plan de membresía "${name}"?`)) {
       deleteMembership(id)
     }
   }
@@ -370,7 +371,7 @@ export default function AdminConfiguracion() {
   const handleSavePlanSubmit = async (e) => {
     e.preventDefault()
     if (!planName.trim()) {
-      alert('Por favor escribe el nombre del plan.')
+      notify('Por favor escribe el nombre del plan.')
       return
     }
 

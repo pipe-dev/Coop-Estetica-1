@@ -8,6 +8,7 @@ import CancelAppointmentModal from '../../components/admin/CancelAppointmentModa
 import TimePickerUniversal from '../../components/ui/TimePickerUniversal'
 import styles from './AdminAgenda.module.css'
 import { backdropClose } from '../../utils/backdropClose'
+import { notify, confirmDialog } from '../../utils/dialogs'
 
 const TIME_SLOTS = [
   '08:00 AM', '08:30 AM', '09:00 AM', '09:30 AM',
@@ -144,7 +145,7 @@ export default function AdminAgenda() {
       setBlockNotes('')
       setCustomBlockReason('')
     } catch (err) {
-      alert(err?.message || 'No se pudo bloquear la franja horaria.')
+      notify(err?.message || 'No se pudo bloquear la franja horaria.')
     }
   }
 
@@ -221,7 +222,7 @@ export default function AdminAgenda() {
       }
       setEditingAppointment(null)
     } catch (err) {
-      alert(err?.message || 'Error al actualizar la cita.')
+      notify(err?.message || 'Error al actualizar la cita.')
     }
   }
 
@@ -244,17 +245,17 @@ export default function AdminAgenda() {
       })
       setEditingBlockSlot(null)
     } catch (err) {
-      alert(err?.message || 'Error al actualizar el bloqueo.')
+      notify(err?.message || 'Error al actualizar el bloqueo.')
     }
   }
 
   const handleDeleteAppointment = async (app) => {
     if (app.isBlocked || app.status === 'Bloqueado' || app.serviceId === 'block') {
-      if (window.confirm(`¿Estás seguro de desbloquear este horario de "${app.specialistName}"?`)) {
+      if (await confirmDialog(`¿Estás seguro de desbloquear este horario de "${app.specialistName}"?`)) {
         try {
           await deleteAppointment(app.id)
         } catch (err) {
-          alert(err?.message || 'No se pudo desbloquear el horario.')
+          notify(err?.message || 'No se pudo desbloquear el horario.')
         }
       }
     } else {
@@ -337,7 +338,7 @@ export default function AdminAgenda() {
   const handleAddSubmit = async (e) => {
     e.preventDefault()
     if (!clientName.trim() || !clientPhone.trim()) {
-      alert('El nombre y teléfono de la clienta son obligatorios.')
+      notify('El nombre y teléfono de la clienta son obligatorios.')
       return
     }
 
@@ -362,7 +363,7 @@ export default function AdminAgenda() {
       setClientPhone('')
       setShowAddModal(false)
     } catch (err) {
-      alert(err?.message || 'No se pudo agendar la cita en esa franja horaria.')
+      notify(err?.message || 'No se pudo agendar la cita en esa franja horaria.')
     }
   }
 
@@ -661,7 +662,7 @@ export default function AdminAgenda() {
                           {app.status === 'Reservada' && (
                             <button
                               className={styles.attendBtn}
-                              onClick={() => updateAppointmentStatus(app.id, 'En Atención').catch(err => alert(err?.message || 'Error al iniciar atención'))}
+                              onClick={() => updateAppointmentStatus(app.id, 'En Atención').catch(err => notify(err?.message || 'Error al iniciar atención'))}
                             >
                               Iniciar Atención
                             </button>
@@ -690,7 +691,7 @@ export default function AdminAgenda() {
                           {!isSpecialist && app.status === 'Cancelada' && app.status !== 'Pagada' && (
                             <button
                               className={styles.reactivateBtn}
-                              onClick={() => reactivateAppointment(app.id).catch(err => alert(err?.message || 'Error al reactivar cita'))}
+                              onClick={() => reactivateAppointment(app.id).catch(err => notify(err?.message || 'Error al reactivar cita'))}
                               title="Reactivar cita cancelada por error"
                             >
                               <RotateCcw size={14} />
