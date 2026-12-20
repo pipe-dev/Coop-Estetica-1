@@ -1,5 +1,6 @@
-import { Controller, Post, Body, UseGuards, Get, Request, ForbiddenException, Headers } from '@nestjs/common';
+import { Body, Controller, Get, Post, Req, Request, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { getClientIp, getClientKey } from '../common/utils/client-ip';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
@@ -7,50 +8,30 @@ import { JwtAuthGuard } from './jwt-auth.guard';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  // S.H.I.E.L.D. Pillar 5 & 13: Anti-Brute-Force (Máximo 5 intentos por minuto)
-  @Throttle({ short: { limit: 5, ttl: 60000 }, medium: { limit: 10, ttl: 300000 } })
-  @Post('login')
-  async login(@Body() body: { email: string; pass: string; password?: string }) {
-    const password = body.pass || body.password || '';
-    return this.authService.login(body.email, password);
-  }
-
-  // S.H.I.E.L.D. Pillar 5 & 13: Anti-Brute-Force PIN (Permite reintentos legítimos hasta 30/min)
+  // Los intentos fallidos los bloquea PinService; este límite frena ráfagas.
   @Throttle({ short: { limit: 30, ttl: 60000 }, medium: { limit: 60, ttl: 300000 } })
   @Post('verify-pin')
-  async verifyPin(@Body() body: { pin: string }) {
-    return this.authService.verifyPin(body.pin);
+  async verifyPin(@Body() body: { pin?: string }, @Req() req: any) {
+    return this.authService.verifyPin(body?.pin, getClientIp(req), getClientKey(req));
   }
 
-  @UseGuards(JwtAuthGuard)
-  @Post('change-pin')
-  async changePin(@Body() body: { currentPin: string; newPin: string }, @Request() req: any) {
-    if (req.user?.role !== 'OWNER') {
-      throw new ForbiddenException('Acceso denegado: Solo la Propietaria (CEO) puede modificar el PIN maestro.');
-    }
-    return this.authService.updateMasterPin(body.currentPin, body.newPin);
-  }
-
-  // Establecer/cambiar PIN personal de un miembro del equipo (especialista)
   @UseGuards(JwtAuthGuard)
   @Throttle({ short: { limit: 10, ttl: 60000 }, medium: { limit: 30, ttl: 300000 } })
-  @Post('personal-pin')
-  async setPersonalPin(
-    @Body() body: { teamMemberId: string; newPin: string },
-    @Request() req: any,
-  ) {
-    return this.authService.setPersonalPin(body.teamMemberId, body.newPin, req.user);
+  @Post('change-my-pin')
+  async changeOwnPin(@Body() body: { currentPin?: string; newPin?: string }, @Request() req: any) {
+    return this.authService.changeOwnPin(req.user, body?.currentPin, body?.newPin);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post('specialist-session')
-  async bindSpecialistSession(@Body() body: { teamMemberId: string }, @Request() req: any) {
+  async bindSpecialistSession(@Body() body: { teamMemberId?: string }, @Request() req: any) {
     return this.authService.bindSpecialistSession(req.user, body?.teamMemberId);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('profile')
-  getProfile(@Request() req) {
-    return req.user;
+  getProfile(@Request() req: any) {
+    const { id, name, role, teamMemberId, personal } = req.user;
+    return { id, name, role, teamMemberId, personal };
   }
 }

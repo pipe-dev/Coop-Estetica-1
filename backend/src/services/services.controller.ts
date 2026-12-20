@@ -1,10 +1,9 @@
-import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, UseGuards, Res } from '@nestjs/common';
+﻿import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, UseGuards, Res, Request } from '@nestjs/common';
 import { Response } from 'express';
 import { ServicesService } from './services.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
-import { OwnerPinGuard } from '../common/guards/owner-pin.guard';
 
 @Controller('api')
 export class ServicesController {
@@ -52,8 +51,8 @@ export class ServicesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Delete('admin/categories/:id')
-  async deleteCategory(@Param('id') id: string) {
-    return this.servicesService.deleteCategory(id);
+  async deleteCategory(@Param('id') id: string, @Request() req: any) {
+    return this.servicesService.deleteCategory(id, req.user);
   }
 
   // ----------------------------------------------------
@@ -73,24 +72,24 @@ export class ServicesController {
     return this.servicesService.createService(body);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard, OwnerPinGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Put('admin/services/:id')
-  async updateService(@Param('id') id: string, @Body() body: any) {
-    return this.servicesService.updateService(id, body);
+  async updateService(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.servicesService.updateService(id, body, req.user);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Patch('admin/services/:id/toggle')
-  async toggleService(@Param('id') id: string) {
-    return this.servicesService.toggleServiceActive(id);
+  async toggleService(@Param('id') id: string, @Request() req: any) {
+    return this.servicesService.toggleServiceActive(id, req.user);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Delete('admin/services/:id')
-  async deleteService(@Param('id') id: string) {
-    return this.servicesService.deleteService(id);
+  async deleteService(@Param('id') id: string, @Request() req: any) {
+    return this.servicesService.deleteService(id, req.user);
   }
 }

@@ -18,7 +18,8 @@ import {
   Menu,
   X,
   ChevronRight,
-  Terminal
+  Terminal,
+  KeyRound
 } from 'lucide-react'
 import AdminSecurityGate from './AdminSecurityGate'
 import AdminAiCopilot from './AdminAiCopilot'
@@ -37,6 +38,7 @@ const navItems = [
   { path: '/admin/productos', label: 'Productos', fullLabel: 'Inventario & Tienda', icon: ShoppingBag },
   { path: '/admin/notificaciones', label: 'Anuncios', fullLabel: 'Gestión de Anuncios', icon: Bell },
   { path: '/admin/configuracion', label: 'Configuración', fullLabel: 'Configuración General', icon: Settings },
+  { path: '/admin/usuarios', label: 'Usuarios', fullLabel: 'Usuarios y PIN personal', icon: KeyRound, ownerOnly: true },
   { path: '/admin/telemetria', label: 'Telemetría', fullLabel: 'Telemetría & Logs', icon: Terminal, ownerOnly: true }
 ]
 
@@ -50,6 +52,7 @@ const getTitleForRoute = (pathname) => {
   if (pathname === '/admin/productos') return 'Inventario & Tienda'
   if (pathname === '/admin/notificaciones') return 'Gestión de Anuncios'
   if (pathname === '/admin/configuracion') return 'Configuración General'
+  if (pathname === '/admin/usuarios') return 'Usuarios y PIN personal'
   if (pathname === '/admin/telemetria') return 'Telemetría & Logs del Sistema'
   return 'Dashboard General'
 }
@@ -118,7 +121,7 @@ export default function AdminLayout({ adminTabs = [] }) {
         navigate('/admin/productos', { replace: true })
       }
     } else if (currentUserRole === 'ADMIN') {
-      if (location.pathname === '/admin/configuracion' || location.pathname === '/admin/telemetria') {
+      if (location.pathname === '/admin/configuracion' || location.pathname === '/admin/telemetria' || location.pathname === '/admin/usuarios') {
         navigate('/admin', { replace: true })
       }
     }
@@ -131,6 +134,7 @@ export default function AdminLayout({ adminTabs = [] }) {
       sessionStorage.removeItem('spa_admin_token')
       sessionStorage.removeItem('spa_specialist_id')
       sessionStorage.removeItem('spa_telemetry_unlocked')
+      sessionStorage.removeItem('spa_telemetry_token')
       localStorage.removeItem('spa_admin_authed')
       localStorage.removeItem('spa_admin_token')
       localStorage.removeItem('spa_admin_current_role')
@@ -158,7 +162,7 @@ export default function AdminLayout({ adminTabs = [] }) {
       return ['/admin/productos', '/admin/notificaciones'].includes(item.path)
     }
     if (currentUserRole === 'ADMIN') {
-      return item.path !== '/admin/configuracion' && item.path !== '/admin/telemetria'
+      return item.path !== '/admin/configuracion' && item.path !== '/admin/telemetria' && item.path !== '/admin/usuarios'
     }
     return true // OWNER
   })

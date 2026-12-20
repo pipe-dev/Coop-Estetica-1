@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { PinService } from '../common/pin.service';
 
 export type LogLevel = 'info' | 'warning' | 'error' | 'critical';
 
@@ -39,7 +40,7 @@ const SENSITIVE_KEYS = [
 export class TelemetryService {
   private readonly logger = new Logger(TelemetryService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly pins: PinService) {}
 
   /**
    * Sanitiza recursivamente objetos y metadatos para evitar persistir claves o contraseñas
@@ -271,29 +272,19 @@ export class TelemetryService {
   }
 
   /**
-   * Valida el PIN de acceso a la consola de telemetría (sin bypass hardcoded).
-   * Nota: nunca devuelve acceso OWNER; emite rol limitado TELEMETRY.
+   * Valida el PIN de acceso a la consola de telemetría contra telemetryPinHash.
+   * Nunca acepta el PIN Maestro ni claves hardcodeadas.
    */
   async verifyTelemetryPin(pin: string): Promise<boolean> {
     const inputPin = String(pin || '').trim();
     if (!inputPin) return false;
-
     try {
       const config = await this.prisma.businessConfig.findUnique({
         where: { id: 'singleton' },
+        select: { telemetryPinHash: true },
       });
-      if (config?.telemetryPin && inputPin === config.telemetryPin) {
-        return true;
-      }
-      if (config?.masterPinHash) {
-        const bcrypt = await import('bcryptjs');
-        if (await bcrypt.compare(inputPin, config.masterPinHash)) {
-          return true;
-        }
-      } else if (config?.masterPin && inputPin === config.masterPin) {
-        return true;
-      }
-      return false;
+      if (!config?.telemetryPinHash) return false;
+      return this.pins.matches(inputPin, config.telemetryPinHash);
     } catch {
       return false;
     }

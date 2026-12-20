@@ -2,10 +2,15 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import { TtlCache } from '../common/utils/ttl-cache';
 import { sanitizeString } from '../common/utils/sanitizer';
+import { toCOP } from '../common/utils/money';
+import { OperationsService } from '../common/operations.service';
+import { Actor } from '../common/actor';
+
+const sys = (a?: Actor): Actor => a || { id: 'sistema', name: 'Sistema', role: 'SYSTEM' } as any;
 
 @Injectable()
 export class ServicesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly ops: OperationsService) {}
 
   // Singleflight + stale-on-error cache in RAM (TTL: 60s)
   private readonly cache = new TtlCache(60 * 1000);
@@ -84,10 +89,15 @@ export class ServicesService {
     return updated;
   }
 
-  async deleteCategory(id: string) {
-    const deleted = await this.prisma.serviceCategory.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+  async deleteCategory(id: string, actor?: Actor) {
+    const cat = await this.prisma.serviceCategory.findFirst({ where: { id, deletedAt: null } });
+    if (!cat) throw new NotFoundException('Categoría no encontrada.');
+    const deleted = await this.ops.run(sys(actor), `categorias.eliminar:${id}`, async (tx) => {
+      const now = new Date();
+      await tx.service.updateMany({ where: { categoryId: id, deletedAt: null }, data: { deletedAt: now, active: false } });
+      const c = await tx.serviceCategory.update({ where: { id }, data: { deletedAt: now, active: false } });
+      await this.ops.audit(tx, actor, 'CATEGORIA_ELIMINADA', `Eliminó la categoría ${cat.name} y sus servicios`, { categoriaId: id });
+      return c;
     });
     this.invalidateCache();
     return deleted;
@@ -132,24 +142,32 @@ export class ServicesService {
     includes?: string;
     image?: string;
     supplyCost?: number;
-  }) {
+  }, actor?: Actor) {
     const parsedPrice = Number(data.price);
     const parsedSupply = data.supplyCost !== undefined ? Number(data.supplyCost) : 0;
     if (!data.name || !Number.isFinite(parsedPrice) || parsedPrice < 0 || !Number.isFinite(parsedSupply) || parsedSupply < 0) {
       throw new BadRequestException('Nombre válido, precio (>=0) e insumos (>=0) son obligatorios.');
     }
-    const created = await this.prisma.service.create({
-      data: {
-        name: sanitizeString(data.name, 120),
-        categoryId: data.categoryId,
-        price: Math.round(parsedPrice),
-        duration: this.parseDurationMinutes(data.duration),
-        description: sanitizeString(data.description || '', 500),
-        includes: sanitizeString(data.includes || '', 400),
-        image: data.image || '',
-        supplyCost: Math.round(parsedSupply),
-        active: true,
-      },
+    const created = await this.ops.run(actor || { id: 'sistema', name: 'Sistema', role: 'SYSTEM' }, 'servicios.crear', async (tx) => {
+      const svc = await tx.service.create({
+        data: {
+          name: sanitizeString(data.name, 120),
+          categoryId: data.categoryId,
+          price: Math.round(parsedPrice),
+          duration: this.parseDurationMinutes(data.duration),
+          description: sanitizeString(data.description || '', 500),
+          includes: sanitizeString(data.includes || '', 400),
+          image: data.image || '',
+          supplyCost: Math.round(parsedSupply),
+          active: true,
+        },
+      });
+      await this.ops.audit(tx, actor, 'SERVICIO_CREADO', `Creó el servicio ${svc.name} por ${toCOP(parsedPrice)}`, {
+        servicioId: svc.id,
+        precio: parsedPrice,
+        categoriaId: data.categoryId,
+      });
+      return svc;
     });
     this.invalidateCache();
     return created;
@@ -168,8 +186,9 @@ export class ServicesService {
       supplyCost?: number;
       active?: boolean;
     },
+    actor?: Actor,
   ) {
-    const exists = await this.prisma.service.findUnique({ where: { id } });
+    const exists = await this.prisma.service.findFirst({ where: { id, deletedAt: null } });
     if (!exists) throw new NotFoundException('Servicio no encontrado.');
 
     const updateData: any = {};
@@ -193,28 +212,37 @@ export class ServicesService {
     if (data.image !== undefined) updateData.image = data.image;
     if (data.active !== undefined) updateData.active = Boolean(data.active);
 
-    const updated = await this.prisma.service.update({
-      where: { id },
-      data: updateData,
+    const updated = await this.ops.run(sys(actor), `servicios.editar:${id}`, async (tx) => {
+      const svc = await tx.service.update({ where: { id }, data: updateData });
+      const ch: string[] = [];
+      if (updateData.price !== undefined && updateData.price !== exists.price) ch.push(`precio: ${toCOP(exists.price)} → ${toCOP(updateData.price)}`);
+      if (updateData.supplyCost !== undefined && updateData.supplyCost !== exists.supplyCost) ch.push(`insumos: ${toCOP(exists.supplyCost)} → ${toCOP(updateData.supplyCost)}`);
+      if (updateData.name !== undefined && updateData.name !== exists.name) ch.push(`nombre: ${exists.name} → ${updateData.name}`);
+      if (updateData.active !== undefined && updateData.active !== exists.active) ch.push(updateData.active ? 'activado' : 'desactivado');
+      await this.ops.audit(tx, actor, 'SERVICIO_EDITADO', `Editó el servicio ${exists.name}${ch.length ? ': ' + ch.join('; ') : ''}`, { servicioId: id });
+      return svc;
     });
     this.invalidateCache();
     return updated;
   }
 
-  async toggleServiceActive(id: string) {
+  async toggleServiceActive(id: string, actor?: Actor) {
     const service = await this.getServiceById(id);
-    const updated = await this.prisma.service.update({
-      where: { id },
-      data: { active: !service.active },
+    const updated = await this.ops.run(sys(actor), `servicios.activar:${id}`, async (tx) => {
+      const svc = await tx.service.update({ where: { id }, data: { active: !service.active } });
+      await this.ops.audit(tx, actor, 'SERVICIO_EDITADO', `{service.active ? 'Desactivó' : 'Activó'} el servicio ${service.name}`, { servicioId: id });
+      return svc;
     });
     this.invalidateCache();
     return updated;
   }
 
-  async deleteService(id: string) {
-    const deleted = await this.prisma.service.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+  async deleteService(id: string, actor?: Actor) {
+    const svc0 = await this.getServiceById(id);
+    const deleted = await this.ops.run(sys(actor), `servicios.eliminar:${id}`, async (tx) => {
+      const svc = await tx.service.update({ where: { id }, data: { deletedAt: new Date(), active: false } });
+      await this.ops.audit(tx, actor, 'SERVICIO_ELIMINADO', `Eliminó el servicio ${svc0.name}`, { servicioId: id });
+      return svc;
     });
     this.invalidateCache();
     return deleted;

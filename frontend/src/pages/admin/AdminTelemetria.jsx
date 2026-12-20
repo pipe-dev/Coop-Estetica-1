@@ -440,7 +440,7 @@ export default function AdminTelemetria() {
           </p>
 
           <div className={styles.gatePinHint}>
-            💡 Ingresa tu <strong>Clave Maestra de CEO ({businessConfig?.masterPin || '202626'})</strong> o el PIN de Telemetría ({businessConfig?.telemetryPin || '5214'}).
+            💡 Ingresa tu <strong>PIN Maestro</strong> o el PIN de Telemetría que definió la Propietaria en Configuración.
           </div>
 
           <form onSubmit={handlePinSubmit} className={styles.pinForm}>

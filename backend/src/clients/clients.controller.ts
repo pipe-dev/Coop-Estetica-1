@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards, Request } from '@nestjs/common';
 import { ClientsService } from './clients.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -34,7 +34,7 @@ export class ClientsController {
   }
 
   @Delete('clients/:id')
-  async deleteClient(@Param('id') id: string) {
-    return this.clientsService.deleteClient(id);
+  async deleteClient(@Param('id') id: string, @Request() req: any) {
+    return this.clientsService.deleteClient(id, req.user);
   }
 }

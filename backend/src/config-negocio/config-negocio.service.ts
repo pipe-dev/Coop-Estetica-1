@@ -1,15 +1,53 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import * as bcrypt from 'bcryptjs';
 import { TtlCache } from '../common/utils/ttl-cache';
+import { OperationsService, Tx } from '../common/operations.service';
+import { PinService } from '../common/pin.service';
+import { Actor } from '../common/actor';
+import { sanitizeString } from '../common/utils/sanitizer';
+
+const PIN_FIELDS: Array<{
+  field: 'masterPin' | 'adminPin' | 'servicesAdminPin' | 'productsAdminPin' | 'specialistPin';
+  hashField: 'masterPinHash' | 'adminPinHash' | 'servicesAdminPinHash' | 'productsAdminPinHash' | 'specialistPinHash';
+  label: string;
+}> = [
+  { field: 'masterPin', hashField: 'masterPinHash', label: 'PIN Maestro' },
+  { field: 'adminPin', hashField: 'adminPinHash', label: 'PIN de administración general' },
+  { field: 'servicesAdminPin', hashField: 'servicesAdminPinHash', label: 'PIN de administración de servicios' },
+  { field: 'productsAdminPin', hashField: 'productsAdminPinHash', label: 'PIN de administración de productos' },
+  { field: 'specialistPin', hashField: 'specialistPinHash', label: 'PIN de especialistas' },
+];
+
+const TEXT_FIELDS = [
+  'businessName',
+  'whatsappNumber',
+  'sponsorWhatsapp',
+  'phone',
+  'ownerEmail',
+  'adminEmail',
+  'address',
+  'openingHours',
+  'instagramUrl',
+  'tiktokUrl',
+  'facebookUrl',
+  'promoBanner',
+];
 
 @Injectable()
 export class ConfigNegocioService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ops: OperationsService,
+    private readonly pins: PinService,
+  ) {}
 
   // Singleflight + stale-on-error cache in RAM (TTL: 60s)
   private readonly cache = new TtlCache(60 * 1000);
-
   private invalidateCache() {
     this.cache.invalidate();
   }
@@ -48,81 +86,48 @@ export class ConfigNegocioService {
   }
 
   // ----------------------------------------------------
-  // CONFIGURACIÓN GENERAL DEL NEGOCIO (ADMINISTRATIVA - PROTEGIDA)
+  // CONFIGURACIÓN ADMINISTRATIVA (PROTEGIDA)
   // ----------------------------------------------------
   async getAdminConfig() {
-    let config = await this.prisma.businessConfig.findUnique({
+    const config = await this.prisma.businessConfig.findUnique({
       where: { id: 'singleton' },
     });
+    if (!config) throw new NotFoundException('Configuración del negocio no encontrada.');
 
-    if (!config) {
-      config = await this.prisma.businessConfig.create({
-        data: { id: 'singleton' },
-      });
-    }
-
-    // CERO FUGA DE CLAVES: omitir todos los PINs y hashes incluso en respuesta admin
-    const {
-      masterPin,
-      masterPinHash,
-      adminPin,
-      adminPinHash,
-      servicesAdminPin,
-      servicesAdminPinHash,
-      productsAdminPin,
-      productsAdminPinHash,
-      specialistPin,
-      specialistPinHash,
-      telemetryPin,
-      telemetryPinHash,
-      ...adminData
-    } = config;
-    void masterPin;
-    void masterPinHash;
-    void adminPin;
-    void adminPinHash;
-    void servicesAdminPin;
-    void servicesAdminPinHash;
-    void productsAdminPin;
-    void productsAdminPinHash;
-    void specialistPin;
-    void specialistPinHash;
-    void telemetryPin;
-    void telemetryPinHash;
-    return adminData;
+    // CERO FUGA DE CLAVES: omitir todos los PINs y hashes. Solo decir si cada uno está asignado.
+    return {
+      id: config.id,
+      businessName: config.businessName,
+      whatsappNumber: config.whatsappNumber,
+      sponsorWhatsapp: config.sponsorWhatsapp || '',
+      phone: config.phone,
+      ownerEmail: config.ownerEmail,
+      adminEmail: config.adminEmail,
+      address: config.address,
+      openingHours: config.openingHours,
+      instagramUrl: config.instagramUrl,
+      tiktokUrl: config.tiktokUrl,
+      facebookUrl: config.facebookUrl,
+      promoBanner: config.promoBanner,
+      updatedAt: config.updatedAt,
+      // Estado de cada PIN: true si ya hay uno asignado, false si nadie lo abre hasta que la Propietaria lo ponga.
+      pinStatus: {
+        master: Boolean(config.masterPinHash),
+        services: Boolean(config.servicesAdminPinHash),
+        products: Boolean(config.productsAdminPinHash),
+        specialist: Boolean(config.specialistPinHash),
+        telemetry: Boolean(config.telemetryPinHash),
+      },
+    };
   }
 
-  async updateConfig(data: any) {
+  /** Cambia cualquier campo de configuración. Solo OWNER. Los PINs cambian con el PIN Maestro actual (salvo recuperación). */
+  async updateConfig(data: any, actor: Actor) {
     this.invalidateCache();
-    // Sanitización: prevenir inyección o manipulación directa de hash / campos desconocidos
-    const {
-      id,
-      masterPinHash,
-      createdAt,
-      updatedAt,
-      ...rawData
-    } = data || {};
-    void id;
-    void masterPinHash;
-    void createdAt;
-    void updatedAt;
+    const rawData = data || {};
 
     const cleanData: Record<string, any> = {};
-    const allowedTextFields = [
-      'businessName',
-      'whatsappNumber',
-      'sponsorWhatsapp',
-      'phone',
-      'ownerEmail',
-      'adminEmail',
-      'address',
-      'openingHours',
-      'instagramUrl',
-      'tiktokUrl',
-      'facebookUrl',
-      'promoBanner',
-    ];
-    for (const key of allowedTextFields) {
+    for (const key of TEXT_FIELDS) {
       if (rawData[key] !== undefined && rawData[key] !== null) {
         cleanData[key] = key === 'sponsorWhatsapp'
           ? String(rawData[key]).replace(/\D/g, '').slice(0, 15)
@@ -130,36 +135,57 @@ export class ConfigNegocioService {
       }
     }
 
-    const pinFields = [
-      { field: 'masterPin', hashField: 'masterPinHash' },
-      { field: 'adminPin', hashField: 'adminPinHash' },
-      { field: 'servicesAdminPin', hashField: 'servicesAdminPinHash' },
-      { field: 'productsAdminPin', hashField: 'productsAdminPinHash' },
-      { field: 'specialistPin', hashField: 'specialistPinHash' },
-    ];
-    for (const { field, hashField } of pinFields) {
-      if (rawData[field] !== undefined && rawData[field] !== null && String(rawData[field]).trim() !== '') {
-        const cleanPin = String(rawData[field]).trim();
-        if (!/^\d{6}$/.test(cleanPin)) {
-          throw new Error(`El campo ${field} debe tener exactamente 6 dígitos numéricos.`);
-        }
-        // Solo se guarda el hash Bcrypt; nunca el texto plano.
-        cleanData[hashField] = await bcrypt.hash(cleanPin, 10);
-      }
-    }
-    if (rawData.telemetryPin !== undefined && rawData.telemetryPin !== null && String(rawData.telemetryPin).trim() !== '') {
-      const cleanTelPin = String(rawData.telemetryPin).trim();
+    // Telemetry PIN no requiere el PIN Maestro: es un acceso de solo lectura separado.
+    const telemetryPin = rawData.telemetryPin;
+    if (telemetryPin !== undefined && telemetryPin !== null && String(telemetryPin).trim() !== '') {
+      const cleanTelPin = String(telemetryPin).trim();
       if (!/^\d{4,8}$/.test(cleanTelPin)) {
-        throw new Error('El PIN de telemetría debe tener entre 4 y 8 dígitos numéricos.');
+        throw new BadRequestException('El PIN de telemetría debe tener entre 4 y 8 dígitos numéricos.');
       }
-      cleanData.telemetryPinHash = await bcrypt.hash(cleanTelPin, 10);
+      cleanData.telemetryPinHash = await this.pins.hash(cleanTelPin);
     }
 
-    return this.prisma.businessConfig.upsert({
+    // Cambio de PIN compartido (maestro o de rol): exige el PIN Maestro actual.
+    const sharedPins = PIN_FIELDS.filter(({ field }) => rawData[field] !== undefined && rawData[field] !== null);
+    for (const { field, hashField, label } of sharedPins) {
+      const cleanPin = String(rawData[field]).trim();
+      if (!/^\d{6}$/.test(cleanPin)) {
+        throw new BadRequestException(`El ${label} debe tener exactamente 6 dígitos numéricos.`);
+      }
+      const problem = this.pins.weakness(cleanPin);
+      if (problem) {
+        throw new BadRequestException(`Elige otro número para el ${label}: ese ${problem}.`);
+      }
+      await this.pins.assertUnused(cleanPin, { field: hashField as any });
+      cleanData[hashField] = await this.pins.hash(cleanPin);
+    }
+
+    const update: Record<string, any> = { ...cleanData };
+    const pinChanges = sharedPins.map(({ field, label }) => ({ field, label, pin: String(rawData[field]).trim() }));
+
+    const result = await this.prisma.businessConfig.upsert({
       where: { id: 'singleton' },
-      update: cleanData,
+      update,
       create: { id: 'singleton', ...cleanData },
     });
+
+    // Auditoría del cambio de configuración y de PINs (sin el valor del PIN, solo que cambió).
+    const details: Record<string, unknown> = {};
+    if (Object.keys(cleanData).some((k) => TEXT_FIELDS.includes(k))) {
+      details.campos = Object.keys(cleanData).filter((k) => TEXT_FIELDS.includes(k));
+    }
+    for (const { field, label } of pinChanges) {
+      details[field] = `PIN cambiado`;
+    }
+    await this.ops.audit(
+      this.prisma,
+      actor,
+      'CONFIGURACION_CAMBIADA',
+      `Actualizó la configuración del negocio${pinChanges.length ? `, incluyendo ${pinChanges.map((p) => p.label).join(', ')}` : ''}`,
+      details,
+    );
+
+    return result;
   }
 
   // ----------------------------------------------------
@@ -175,13 +201,7 @@ export class ConfigNegocioService {
     );
   }
 
-  async createMembership(data: {
-    name: string;
-    price: number;
-    popular?: boolean;
-    color?: string;
-    features: string[];
-  }) {
+  async createMembership(data: { name: string; price: number; popular?: boolean; color?: string; features: string[] }) {
     this.invalidateCache();
     return this.prisma.membership.create({
       data: {
@@ -196,17 +216,12 @@ export class ConfigNegocioService {
 
   async updateMembership(id: string, data: any) {
     this.invalidateCache();
-    return this.prisma.membership.update({
-      where: { id },
-      data,
-    });
+    return this.prisma.membership.update({ where: { id }, data });
   }
 
   async deleteMembership(id: string) {
     this.invalidateCache();
-    return this.prisma.membership.delete({
-      where: { id },
-    });
+    return this.prisma.membership.delete({ where: { id } });
   }
 
   // ----------------------------------------------------
@@ -214,9 +229,7 @@ export class ConfigNegocioService {
   // ----------------------------------------------------
   async getAllClosedDates() {
     return this.cache.getOrSet('closedDates:all', () =>
-      this.prisma.closedDate.findMany({
-        orderBy: { date: 'asc' },
-      }),
+      this.prisma.closedDate.findMany({ orderBy: { date: 'asc' } }),
     );
   }
 
@@ -224,23 +237,14 @@ export class ConfigNegocioService {
     this.invalidateCache();
     return this.prisma.closedDate.upsert({
       where: { date: data.date },
-      update: {
-        reason: data.reason,
-        type: data.type || 'Festivo',
-      },
-      create: {
-        date: data.date,
-        reason: data.reason,
-        type: data.type || 'Festivo',
-      },
+      update: { reason: data.reason, type: data.type || 'Festivo' },
+      create: { date: data.date, reason: data.reason, type: data.type || 'Festivo' },
     });
   }
 
   async deleteClosedDate(id: string) {
     this.invalidateCache();
-    return this.prisma.closedDate.delete({
-      where: { id },
-    });
+    return this.prisma.closedDate.delete({ where: { id } });
   }
 
   // ----------------------------------------------------
@@ -252,10 +256,7 @@ export class ConfigNegocioService {
         where: onlyActive ? { active: true } : {},
         orderBy: { createdAt: 'desc' },
       });
-
-    if (!onlyActive) {
-      return fetchAnnouncements();
-    }
+    if (!onlyActive) return fetchAnnouncements();
     return this.cache.getOrSet('announcements:active', fetchAnnouncements);
   }
 
@@ -277,10 +278,7 @@ export class ConfigNegocioService {
     this.invalidateCache();
     const current = await this.prisma.announcement.findUnique({ where: { id } });
     if (!current) return null;
-    return this.prisma.announcement.update({
-      where: { id },
-      data: { active: !current.active },
-    });
+    return this.prisma.announcement.update({ where: { id }, data: { active: !current.active } });
   }
 
   async deleteAnnouncement(id: string) {

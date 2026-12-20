@@ -1,174 +1,94 @@
-import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, Request, UseGuards, ForbiddenException, Headers } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, Request, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { AppointmentsService } from './appointments.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { RolesGuard } from '../common/guards/roles.guard';
+import { webActor } from '../common/actor';
 import { Roles } from '../common/decorators/roles.decorator';
-import { IdempotencyService } from '../idempotency/idempotency.service';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { getClientIp, getIdempotencyKey } from '../common/utils/client-ip';
+import { AppointmentsService } from './appointments.service';
 
 @Controller('api/appointments')
 export class AppointmentsController {
-  constructor(
-    private readonly appointmentsService: AppointmentsService,
-    private readonly idempotency: IdempotencyService,
-  ) {}
-
-  private ensureAppointmentsAccess(req: any) {
-    if (req.user?.role === 'ADMIN_PRODUCTOS') {
-      throw new ForbiddenException('Acceso denegado: El Administrador de Productos no tiene acceso a la agenda.');
-    }
-  }
+  constructor(private readonly appointmentsService: AppointmentsService) {}
 
   // ----------------------------------------------------
-  // PUBLIC AVAILABILITY & CONTINUOUS BLOCK CALCULATION
+  // PÁGINA PÚBLICA
   // ----------------------------------------------------
   @Throttle({ short: { limit: 15, ttl: 60000 }, medium: { limit: 60, ttl: 300000 } })
   @Get('availability')
-  async getAvailability(
-    @Query('date') date: string,
+  getAvailability(
+    @Query('date') date?: string,
     @Query('duration') duration?: string,
     @Query('specialistId') specialistId?: string,
   ) {
-    return this.appointmentsService.getAvailability(date, Number(duration) || 60, specialistId, { rejectPast: true });
+    return this.appointmentsService.getAvailability(date, Number(duration) || 60, specialistId);
   }
 
-  // ----------------------------------------------------
-  // PUBLIC BOOKING ENDPOINT (S.H.I.E.L.D. Anti-Spam / Rate-Limited)
-  // ----------------------------------------------------
   @Throttle({ short: { limit: 3, ttl: 60000 }, medium: { limit: 6, ttl: 300000 } })
   @Post('book')
-  async bookAppointment(@Body() body: any) {
-    return this.appointmentsService.bookAppointment(body, { rejectPast: true });
+  bookPublic(@Body() body: any, @Req() req: any) {
+    return this.appointmentsService.bookPublic(body || {}, webActor(getClientIp(req), getIdempotencyKey(req)));
   }
 
   // ----------------------------------------------------
-  // ADMIN WALK-IN BOOKING (Permite turnos del día para recepción)
+  // AGENDA
   // ----------------------------------------------------
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS', 'SPECIALIST')
+  @Get()
+  getAgenda(@Request() req: any, @Query('date') date?: string) {
+    return this.appointmentsService.getAgenda(req.user, date);
+  }
+
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Post('admin-book')
-  async adminBookAppointment(@Body() body: any) {
-    return this.appointmentsService.bookAppointment(body, { rejectPast: false });
-  }
-
-  // ----------------------------------------------------
-  // AGENDA QUERY (Protegido para Personal Autorizado)
-  // ----------------------------------------------------
-  @UseGuards(JwtAuthGuard)
-  @Get()
-  async getAgenda(
-    @Request() req,
-    @Query('date') dateQuery?: string,
-    @Query('role') role?: string,
-    @Query('specialistId') specialistId?: string,
-  ) {
-    this.ensureAppointmentsAccess(req);
-    const userRole = req.user?.role || role || 'OWNER';
-    // Seguridad IDOR: una SPECIALIST solo consulta el teamMemberId firmado dentro de su JWT
-    const effectiveSpecialistId = userRole === 'SPECIALIST'
-      ? req.user?.teamMemberId || undefined
-      : (req.user?.teamMemberId || specialistId);
-    return this.appointmentsService.getAgendaForUser(
-      { id: req.user?.id || '1', role: userRole, teamMemberId: effectiveSpecialistId },
-      dateQuery
-    );
+  bookByStaff(@Body() body: any, @Request() req: any) {
+    return this.appointmentsService.bookByStaff(body || {}, req.user);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
-  @Post(':id/pay')
-  async payAppointment(
-    @Param('id') id: string,
-    @Body() body: { paymentMethod?: string; totalPrice?: number; commissionRate?: number; commissionAmount?: number; supplyCost?: number; aestheticAmount?: number; notes?: string; idempotencyKey?: string },
-    @Request() req: any,
-    @Headers('idempotency-key') idempotencyKeyHeader?: string,
-  ) {
-    const key = body.idempotencyKey || idempotencyKeyHeader;
-    const endpoint = `/api/appointments/${id}/pay`;
-
-    if (key) {
-      const cached = await this.idempotency.check(key, endpoint, 'POST', req.user?.id);
-      if (cached) {
-        return cached.body;
-      }
-    }
-
-    const result = await this.appointmentsService.payAppointment(id, body, req.user);
-
-    if (key) {
-      await this.idempotency.complete(key, endpoint, 'POST', 200, result, req.user?.id);
-    }
-
-    return result;
-  }
-
-  @UseGuards(JwtAuthGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS', 'SPECIALIST')
   @Patch(':id/status')
-  async updateStatus(
-    @Param('id') id: string,
-    @Body() body: { status: string; totalPrice?: number; commissionAmount?: number; commissionRate?: number; supplyCost?: number; aestheticAmount?: number; paymentMethod?: string; notes?: string },
-    @Request() req: any
-  ) {
-    this.ensureAppointmentsAccess(req);
-    if (body?.status === 'Pagada') {
-      return this.appointmentsService.payAppointment(id, body, req.user);
-    }
-    return this.appointmentsService.updateStatus(id, body.status, req.user, body);
+  updateStatus(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.appointmentsService.updateStatus(id, body?.status, req.user);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Post('block')
-  async blockSlot(@Body() body: any) {
-    return this.appointmentsService.blockSlot(body);
+  blockSlot(@Body() body: any, @Request() req: any) {
+    return this.appointmentsService.blockSlot(body || {}, req.user);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Put(':id')
-  async updateAppointment(@Param('id') id: string, @Body() body: any) {
-    // El PUT de edición nunca cambia el estado de la cita.
-    // Los cambios de estado solo pasan por PATCH /:id/status, POST /:id/pay y POST /:id/cancel.
-    const { status, ...rest } = body || {};
-    void status;
-    return this.appointmentsService.updateAppointment(id, rest);
+  updateAppointment(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.appointmentsService.updateAppointment(id, body || {}, req.user);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Delete(':id')
-  async deleteAppointment(@Param('id') id: string) {
-    return this.appointmentsService.deleteAppointment(id);
+  removeBlock(@Param('id') id: string, @Request() req: any) {
+    return this.appointmentsService.removeBlock(id, req.user);
   }
 
-  @UseGuards(JwtAuthGuard)
+  // ----------------------------------------------------
+  // COBRO Y ANULACIÓN
+  // ----------------------------------------------------
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
+  @Post(':id/pay')
+  payAppointment(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.appointmentsService.payAppointment(id, body || {}, req.user);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Post(':id/cancel')
-  async cancelAppointment(@Param('id') id: string, @Body() body: any, @Request() req: any, @Headers('idempotency-key') idempotencyKeyHeader?: string) {
-    this.ensureAppointmentsAccess(req);
-    const key = body.idempotencyKey || idempotencyKeyHeader;
-    const endpoint = `/api/appointments/${id}/cancel`;
-
-    if (key) {
-      const cached = await this.idempotency.check(key, endpoint, 'POST', req.user?.id);
-      if (cached) {
-        return cached.body;
-      }
-    }
-
-    const result = await this.appointmentsService.cancelAppointment(
-      id,
-      {
-        ...body,
-        canceledBy: body.canceledBy || req.user?.name || 'Administración',
-        ownerPin: body.ownerPin || body.owner_pin,
-      },
-      req.user
-    );
-
-    if (key) {
-      await this.idempotency.complete(key, endpoint, 'POST', 200, result, req.user?.id);
-    }
-
-    return result;
+  cancelAppointment(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.appointmentsService.cancelAppointment(id, body || {}, req.user);
   }
 }

@@ -56,6 +56,7 @@ const AdminClientes = lazyWithRetry(() => import('./pages/admin/AdminClientes'))
 const AdminProductos = lazyWithRetry(() => import('./pages/admin/AdminProductos'))
 const AdminConfiguracion = lazyWithRetry(() => import('./pages/admin/AdminConfiguracion'))
 const AdminTelemetria = lazyWithRetry(() => import('./pages/admin/AdminTelemetria'))
+const AdminUsuarios = lazyWithRetry(() => import('./pages/admin/AdminUsuarios'))
 
 const ADMIN_ROUTE_TABS = [
   { path: '/admin', component: AdminDashboard },
@@ -68,6 +69,7 @@ const ADMIN_ROUTE_TABS = [
   { path: '/admin/productos', component: AdminProductos },
   { path: '/admin/notificaciones', component: AdminNotificaciones },
   { path: '/admin/configuracion', component: AdminConfiguracion },
+  { path: '/admin/usuarios', component: AdminUsuarios },
   { path: '/admin/telemetria', component: AdminTelemetria },
 ]
 

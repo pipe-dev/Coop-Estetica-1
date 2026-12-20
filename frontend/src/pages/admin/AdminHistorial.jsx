@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { 
   History, 
@@ -21,6 +21,7 @@ import {
   Scissors
 } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
+import { api } from '../../services/api'
 import { getLocalDateString, toBogotaDateString } from '../../utils/currencyUtils'
 import { exportAuditHistory, exportSpecialistHistory } from '../../utils/exportUtils'
 import styles from './AdminHistorial.module.css'
@@ -30,7 +31,6 @@ export default function AdminHistorial() {
     appointments = [],
     transactions = [],
     cashSessions = [],
-    reconciliations = [],
     currentUserRole,
     currentSpecialistId,
     setCurrentSpecialistId,
@@ -38,6 +38,16 @@ export default function AdminHistorial() {
   } = useAdmin()
 
   const isSpecialist = currentUserRole === 'SPECIALIST'
+  // El registro de auditoría vive en el servidor: nadie lo puede borrar ni editar desde este navegador.
+  const [auditRows, setAuditRows] = useState([])
+  useEffect(() => {
+    if (currentUserRole !== 'OWNER') return undefined
+    let alive = true
+    api.getAuditLog({ limit: 300 })
+      .then(res => { if (alive) setAuditRows(res?.entries || []) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [currentUserRole])
   const activeSpecialistObj = teamMembers.find(m => String(m.id) === String(currentSpecialistId)) || teamMembers[0]
   const activeSpecId = currentSpecialistId || activeSpecialistObj?.id
   const specRate = activeSpecialistObj?.commissionRate || 40
@@ -171,32 +181,31 @@ export default function AdminHistorial() {
       }
     })
 
-    // 3. Reconciliations & Security Audits
-    reconciliations.forEach(r => {
-      const recDateStr = toBogotaDateString(r.resolvedAt) || todayStr
-      const recAmount = Number(r.amount) || 0
-      const isCancellation = r.resolutionType === 'Anulación de Cita'
-
+    // 3. Registro de auditoría del servidor (anulaciones, comisiones, PIN, nómina, configuración...)
+    auditRows.forEach(r => {
+      const day = toBogotaDateString(r.timestamp) || todayStr
+      const action = String(r.action || '')
+      const isVoid = /ANULAD/.test(action)
+      const isSecurity = /PIN|USUARIO|CONFIGURACION|INGRESO|BLOQUEO/.test(action)
       auditEvents.push({
-        id: `evt-rec-${r.id}`,
-        rawDate: recDateStr,
-        timestamp: recDateStr,
-        displayTime: r.resolvedAt || recDateStr,
-        category: isCancellation ? 'cancellation' : 'reconciliation',
-        typeLabel: isCancellation ? 'Anulación de Cita' : 'Reconciliación',
-        circleClass: isCancellation ? styles.circleRed : styles.circlePurple,
-        badgePillClass: isCancellation ? styles.badgePillRed : styles.badgePillPurple,
-        amountClass: isCancellation ? styles.amountRed : styles.amountGold,
-        icon: isCancellation ? Ban : Scale,
-        title: isCancellation ? r.reason : `[${r.resolutionType || 'Ajuste'}] ${r.reason || 'Reconciliación de Descuadre'}`,
-        actor: `Autorizado por: ${r.resolvedBy || 'Administración'}`,
-        details: isCancellation ? 'Control de Auditoría Anti-Fraude' : 'Estado: Auditoría Cuadrada y Validada',
-        amount: recAmount,
-        amountPrefix: isCancellation ? '🚫 ' : '='
+        id: `evt-aud-${r.id}`,
+        rawDate: day,
+        timestamp: r.timestamp || day,
+        displayTime: r.timestamp ? new Date(r.timestamp).toLocaleString('es-CO', { timeZone: 'America/Bogota' }) : day,
+        category: isVoid ? 'cancellation' : 'reconciliation',
+        typeLabel: isVoid ? 'Anulación' : isSecurity ? 'Seguridad / Configuración' : 'Operación',
+        circleClass: isVoid ? styles.circleRed : styles.circlePurple,
+        badgePillClass: isVoid ? styles.badgePillRed : styles.badgePillPurple,
+        amountClass: isVoid ? styles.amountRed : styles.amountGold,
+        icon: isVoid ? Ban : Scale,
+        title: r.summary || action,
+        actor: `Hecho por: ${r.userName || 'Sistema'}`,
+        details: r.ipAddress ? `Desde ${r.ipAddress}` : 'Registro inalterable del servidor',
+        amount: Number(r.details?.monto) || 0,
+        amountPrefix: isVoid ? '↺ ' : '='
       })
     })
   }
-
   // Sort chronological descending (newest first)
   auditEvents.sort((a, b) => b.timestamp.localeCompare(a.timestamp))
 

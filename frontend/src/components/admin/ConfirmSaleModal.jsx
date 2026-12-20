@@ -90,10 +90,9 @@ export default function ConfirmSaleModal({ appointment, onClose, onConfirm }) {
     // Si la comisión se desvió del porcentaje por defecto, solo la Dueña (OWNER) puede hacerlo y debe validar su PIN Maestro.
     const defaultComm = Math.round((totalPrice * defaultRate) / 100)
     const isCommissionOverride = parsedCommAmount !== defaultComm || parsedRate !== defaultRate
-    const isOwner = currentUserRole === 'OWNER'
-    if (isCommissionOverride && (!isOwner || !ownerPin.trim())) {
+    if (isCommissionOverride && !ownerPin.trim()) {
       setShowOwnerPin(true)
-      alert('Solo la Dueña puede modificar la comisión manualmente. Ingresa el PIN Maestro para continuar.')
+      alert('Cambiaste la comisión de esta cita. Para guardarla escribe el PIN Maestro.')
       return
     }
 
@@ -390,8 +389,10 @@ Esperamos verte pronto para seguir realzando tu belleza y bienestar.`
                 <div className={styles.formGroup}>
                   <label>PIN Maestro de la Dueña (requerido para modificar comisión)</label>
                   <input
-                    type="text"
-                    placeholder="Ej. 202626"
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="PIN Maestro (6 números)"
                     value={ownerPin}
                     onChange={e => setOwnerPin(e.target.value)}
                     maxLength={8}

@@ -24,6 +24,7 @@ import {
   Layers
 } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
+import { api } from '../../services/api'
 import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString, toBogotaDateString } from '../../utils/currencyUtils'
 import { exportCajaTransactions } from '../../utils/exportUtils'
 import ExecutiveAnalyticsModal from '../../components/admin/ExecutiveAnalyticsModal'
@@ -46,7 +47,8 @@ export default function AdminCaja() {
     openCashSession,
     closeCashSession,
     reconcileCashSession,
-    addTransaction
+    addTransaction,
+    refreshData
   } = useAdmin()
 
   // Transaction form states
@@ -55,6 +57,8 @@ export default function AdminCaja() {
   const [category, setCategory] = useState('Servicios')
   const [paymentMethod, setPaymentMethod] = useState('Efectivo')
   const [description, setDescription] = useState('')
+  const [advanceSpecialistId, setAdvanceSpecialistId] = useState('')
+  const [isSavingTx, setIsSavingTx] = useState(false)
 
   // Open session modal states
   const [showOpenModal, setShowOpenModal] = useState(false)
@@ -149,8 +153,14 @@ export default function AdminCaja() {
   const handleAddTransaction = async (e) => {
     e.preventDefault()
     const parsedAmount = parseCOPInput(amount)
-    if (!parsedAmount || !description) return
+    if (!parsedAmount || !description || isSavingTx) return
+    const isWorkerPayment = type === 'Egreso' && category === 'Pago a Trabajadora'
+    if (isWorkerPayment && !advanceSpecialistId) {
+      alert('Elige a qué especialista se le entrega el dinero: se registra como anticipo y se descuenta de su próxima nómina.')
+      return
+    }
 
+    setIsSavingTx(true)
     try {
       await addTransaction({
         type,
@@ -158,13 +168,17 @@ export default function AdminCaja() {
         description,
         category,
         paymentMethod,
-        date: getLocalDateString()
+        date: getLocalDateString(),
+        ...(isWorkerPayment ? { specialistId: advanceSpecialistId } : {})
       })
 
       setAmount('')
       setDescription('')
+      setAdvanceSpecialistId('')
     } catch (err) {
       alert(err?.message || 'Error al guardar el movimiento en Caja.')
+    } finally {
+      setIsSavingTx(false)
     }
   }
 
@@ -242,6 +256,18 @@ export default function AdminCaja() {
       setCloseResolutionReason('')
     } catch (err) {
       alert(err?.message || 'Error al cerrar o reconciliar el turno de caja.')
+    }
+  }
+
+  const handleVoidTx = async (t) => {
+    const reason = window.prompt(`Vas a anular: ${t.description} ($${Number(t.amount || 0).toLocaleString()}).
+El movimiento no se borra: se registra el contrario. ¿Por qué?`)
+    if (!reason || !reason.trim()) return
+    try {
+      await api.voidCashTransaction(t.id, reason.trim())
+      await refreshData()
+    } catch (err) {
+      alert(err?.message || 'No se pudo anular el movimiento.')
     }
   }
 
@@ -497,6 +523,16 @@ export default function AdminCaja() {
               </select>
             </div>
 
+            {type === 'Egreso' && category === 'Pago a Trabajadora' && (
+              <div className={styles.formGroup}>
+                <label>Especialista que recibe (anticipo)</label>
+                <select value={advanceSpecialistId} onChange={e => setAdvanceSpecialistId(e.target.value)} required>
+                  <option value="">Elige…</option>
+                  {teamMembers.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </div>
+            )}
+
             <div className={styles.formGroup}>
               <label>Método de Pago</label>
               <select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
@@ -540,6 +576,7 @@ export default function AdminCaja() {
                   <th>Método</th>
                   <th>Descripción</th>
                   <th>Monto</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
@@ -555,6 +592,11 @@ export default function AdminCaja() {
                     <td>{t.description}</td>
                     <td className={t.type === 'Ingreso' ? styles.inflowAmount : styles.outflowAmount}>
                       {t.type === 'Ingreso' ? '+' : '-'}${Number(t.amount || 0).toLocaleString()}
+                    </td>
+                    <td>
+                      {t.reversalOfId ? (<small>Anulación</small>) : t.reversedBy ? (<small>Anulado</small>) : (currentUserRole === 'OWNER' && !t.appointmentId && !/Nómina|Ajuste/.test(t.category || '')) ? (
+                        <button type="button" onClick={() => handleVoidTx(t)} style={{ background: 'transparent', color: '#ff8a7a', border: '1px solid #ff8a7a', borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontSize: '0.75rem' }}>Anular</button>
+                      ) : null}
                     </td>
                   </tr>
                 ))}

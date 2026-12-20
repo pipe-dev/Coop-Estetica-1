@@ -61,6 +61,26 @@ export default function AdminSecurityGate({ children }) {
     try {
       const res = await api.verifyPin(input)
       if (res && res.valid && res.role && res.accessToken) {
+        // Especialista con PIN personal: el servidor ya sabe quién es, entra directo a su agenda.
+        if (res.role === 'SPECIALIST' && res.personal && res.teamMemberId) {
+          const targetId = String(res.teamMemberId)
+          setCurrentSpecialistId(targetId)
+          setCurrentUserRole('SPECIALIST')
+          try {
+            sessionStorage.setItem('spa_admin_token', res.accessToken)
+            sessionStorage.setItem('spa_admin_authed', 'true')
+            sessionStorage.setItem('spa_admin_role', 'SPECIALIST')
+            sessionStorage.setItem('spa_specialist_id', targetId)
+            localStorage.setItem('spa_admin_token', res.accessToken)
+            localStorage.setItem('spa_admin_authed', 'true')
+            localStorage.setItem('spa_admin_current_role', 'SPECIALIST')
+            localStorage.setItem('spa_admin_current_specialist_id', targetId)
+          } catch (e) {}
+          setIsAuthenticated(true)
+          setIsSubmitting(false)
+          if (refreshData) setTimeout(() => refreshData(), 50)
+          return
+        }
         if (res.role === 'SPECIALIST') {
           setPendingAuthToken(res.accessToken)
           setPendingSpecialistSelect(true)
@@ -84,7 +104,7 @@ export default function AdminSecurityGate({ children }) {
       }
 
       if (res?.rateLimited) {
-        setErrorMsg(res.error || 'Demasiados intentos en poco tiempo. Por favor espera 30 segundos.')
+        setErrorMsg(res.error || 'Demasiados intentos. Espera unos minutos.')
         setIsSubmitting(false)
         return
       }
@@ -193,13 +213,6 @@ export default function AdminSecurityGate({ children }) {
                   <p>Actualmente no hay especialistas registradas en el sistema. La Administradora o la Dueña deben darlas de alta en la sección <strong>Equipo & Nómina</strong>.</p>
                   
                   <div className={styles.emptyActionRow}>
-                    <button
-                      type="button"
-                      className={styles.provisionalBtn}
-                      onClick={() => handleSelectSpecialistProfile({ id: 'provisional-specialist', name: 'Especialista Provisional', role: 'Especialista General', commissionRate: 40 })}
-                    >
-                      Continuar con perfil provisional
-                    </button>
                     <button
                       type="button"
                       className={styles.backToPinBtn}

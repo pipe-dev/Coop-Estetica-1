@@ -2,10 +2,16 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import { TtlCache } from '../common/utils/ttl-cache';
 import { sanitizeString } from '../common/utils/sanitizer';
+import { CashService } from '../cash/cash.service';
+import { OperationsService } from '../common/operations.service';
+import { Actor } from '../common/actor';
+import { toCOP } from '../common/utils/money';
+
+const SYS: any = { id: 'sistema', name: 'Sistema', role: 'SYSTEM' };
 
 @Injectable()
 export class ProductsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private readonly cash: CashService, private readonly ops: OperationsService) {}
 
   // Singleflight + stale-on-error cache in RAM (TTL: 60s)
   private readonly cache = new TtlCache(60 * 1000);
@@ -83,7 +89,7 @@ export class ProductsService {
     description?: string;
     image?: string;
     featured?: boolean;
-  }) {
+  }, actor?: Actor) {
     const name = sanitizeString(data.name || '', 120);
     if (name.length < 2) {
       throw new BadRequestException('El nombre del producto debe tener al menos 2 caracteres.');
@@ -105,8 +111,8 @@ export class ProductsService {
     const requestedActive = (data as any).active !== undefined ? Boolean((data as any).active) : true;
     const isActive = requestedActive && price > 0;
 
-    const created = await this.prisma.product.create({
-      data: {
+    const created = await this.ops.run(actor || SYS, 'productos.crear', async (tx) => {
+      const p = await tx.product.create({ data: {
         name,
         brand: sanitizeString(data.brand || 'Catheryne Ríos Luxury', 80),
         category,
@@ -118,7 +124,9 @@ export class ProductsService {
         featured: Boolean(data.featured),
         status: stock > 0 ? 'Disponible' : 'Agotado',
         active: isActive,
-      },
+      } });
+      await this.ops.audit(tx, actor, 'PRODUCTO_CREADO', `Creo el producto ${p.name} (${toCOP(p.price)}, inventario ${p.stock})`, { productoId: p.id });
+      return p;
     });
     this.invalidateCache();
     return created;
@@ -186,8 +194,8 @@ export class ProductsService {
     return { createdCount: created.length, products: created };
   }
 
-  async update(id: string, data: any) {
-    const exists = await this.prisma.product.findUnique({ where: { id } });
+  async update(id: string, data: any, actor?: Actor) {
+    const exists = await this.prisma.product.findFirst({ where: { id, deletedAt: null } });
     if (!exists) throw new NotFoundException('Producto no encontrado.');
 
     const payload: any = {};
@@ -231,9 +239,14 @@ export class ProductsService {
       ? (data.status === 'Agotado' ? 'Agotado' : 'Disponible')
       : 'Agotado';
 
-    const updated = await this.prisma.product.update({
-      where: { id },
-      data: payload,
+    const updated = await this.ops.run(actor || SYS, `productos.editar:${id}`, async (tx) => {
+      const p = await tx.product.update({ where: { id }, data: payload });
+      const ch: string[] = [];
+      if (payload.price !== undefined && payload.price !== exists.price) ch.push(`precio ${toCOP(exists.price)} -> ${toCOP(payload.price)}`);
+      if (payload.stock !== exists.stock) ch.push(`inventario ${exists.stock} -> ${payload.stock}`);
+      if (payload.active !== undefined && payload.active !== exists.active) ch.push(payload.active ? 'activado' : 'desactivado');
+      if (ch.length) await this.ops.audit(tx, actor, 'PRODUCTO_EDITADO', `Edito ${exists.name}: ${ch.join('; ')}`, { productoId: id });
+      return p;
     });
     this.invalidateCache();
     return updated;
@@ -256,93 +269,18 @@ export class ProductsService {
     return updated;
   }
 
-  async sellProduct(
-    id: string,
-    data: { qty?: number; paymentMethod?: string; clientName?: string; notes?: string },
-  ) {
-    const qty = Number(data.qty ?? 1);
-    if (!Number.isInteger(qty) || qty <= 0) {
-      throw new BadRequestException('La cantidad a vender debe ser un número entero mayor a 0.');
-    }
-
-    const paymentMethod = sanitizeString(data.paymentMethod || 'Efectivo', 60) || 'Efectivo';
-    const clientPart = data.clientName ? ` - ${sanitizeString(data.clientName, 80)}` : '';
-    const notesPart = data.notes ? ` (${sanitizeString(data.notes, 100)})` : '';
-
-    try {
-      const result = await this.runTransaction(async (tx) => {
-        const product = await tx.product.findUnique({ where: { id } });
-        if (!product) throw new NotFoundException('Producto no encontrado.');
-        if (product.active === false) {
-          throw new BadRequestException(`El producto "${product.name}" se encuentra desactivado en catálogo.`);
-        }
-        if (product.stock < qty) {
-          throw new BadRequestException(
-            `Stock insuficiente para "${product.name}". Disponible: ${product.stock}, solicitado: ${qty}.`,
-          );
-        }
-
-        const newStock = product.stock - qty;
-        const updatedProduct = await tx.product.update({
-          where: { id },
-          data: {
-            stock: newStock,
-            status: newStock > 0 ? 'Disponible' : 'Agotado',
-          },
-        });
-
-        const unitPrice =
-          product.salePrice !== null &&
-          product.salePrice !== undefined &&
-          Number(product.salePrice) > 0 &&
-          Number(product.salePrice) < Number(product.price)
-            ? Number(product.salePrice)
-            : Number(product.price);
-        const totalAmount = unitPrice * qty;
-
-        let activeSession: any = null;
-        if (typeof tx.cashSession?.findFirst === 'function') {
-          activeSession = await tx.cashSession.findFirst({
-            where: { status: 'Abierta' },
-            orderBy: { openedAt: 'desc' },
-          });
-        }
-
-        let transaction: any = null;
-        if (typeof tx.transaction?.create === 'function') {
-          transaction = await tx.transaction.create({
-            data: {
-              sessionId: activeSession?.id || null,
-              type: 'Ingreso',
-              category: 'Venta de Productos',
-              amount: totalAmount,
-              paymentMethod,
-              description: sanitizeString(
-                `Venta Tienda: ${qty}x ${product.name}${clientPart}${notesPart}`,
-                250,
-              ),
-              date: new Date(),
-            },
-          });
-        }
-
-        return { product: updatedProduct, transaction, totalAmount };
-      });
-
-      this.invalidateCache();
-      return result;
-    } catch (err: any) {
-      if (err?.code === 'P2034') {
-        throw new BadRequestException('Conflicto de inventario por venta simultánea. Intenta nuevamente.');
-      }
-      throw err;
-    }
+  async sellProduct(id: string, data: { qty?: number; paymentMethod?: string; clientName?: string; notes?: string }, actor: Actor) {
+    const result = await this.cash.sellProduct(id, data, actor);
+    this.invalidateCache();
+    return result;
   }
 
-  async delete(id: string) {
-    const deleted = await this.prisma.product.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+  async delete(id: string, actor?: Actor) {
+    const prod = await this.getById(id);
+    const deleted = await this.ops.run(actor || SYS, `productos.eliminar:${id}`, async (tx) => {
+      const p = await tx.product.update({ where: { id }, data: { deletedAt: new Date(), active: false } });
+      await this.ops.audit(tx, actor, 'PRODUCTO_ELIMINADO', `Elimino el producto ${prod.name}`, { productoId: id });
+      return p;
     });
     this.invalidateCache();
     return deleted;

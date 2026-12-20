@@ -1,7 +1,8 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { motion } from 'framer-motion'
 import { Users, DollarSign, Plus, CheckCircle2, Award, Shield, Settings2, Sparkles, TrendingUp, Download } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
+import { api } from '../../services/api'
 import { getLocalDateString, toBogotaDateString } from '../../utils/currencyUtils'
 import { exportPayrollReport } from '../../utils/exportUtils'
 import styles from './AdminEquipo.module.css'
@@ -30,82 +31,109 @@ export default function AdminEquipo() {
   const [commissionNewRate, setCommissionNewRate] = useState('')
   const [commissionOwnerPin, setCommissionOwnerPin] = useState('')
 
-  // Calculate PENDING commissions per specialist excluding settled periods & deducting recent advances
-  const calculateCommissionForMember = (memberId, rate = 40) => {
-    const memberPayrolls = payrollRecords
-      .filter(r => r.specialistId === memberId)
-      .sort((a, b) => new Date(b.periodEnd || b.authorizedAt).getTime() - new Date(a.periodEnd || a.authorizedAt).getTime())
+  // La nómina pendiente la calcula el servidor: descuenta anticipos, citas anuladas y saldos anteriores.
+  const [pendingMap, setPendingMap] = useState({})
+  const [pendingError, setPendingError] = useState('')
+  const [isPaying, setIsPaying] = useState(false)
 
-    const latestPayroll = memberPayrolls[0]
-    const lastSettledDate = latestPayroll?.periodEnd ? toBogotaDateString(latestPayroll.periodEnd) : null
-    const lastSettledTs = latestPayroll?.authorizedAt ? new Date(latestPayroll.authorizedAt).getTime() : 0
-
-    const validApps = appointments.filter(a => {
-      if (a.specialistId !== memberId) return false
-      if (a.status !== 'Pagada' && a.status !== 'Finalizada') return false
-      if (lastSettledDate && a.date && a.date <= lastSettledDate) return false
-      return true
+  const loadPending = useCallback(async () => {
+    const results = await Promise.allSettled(teamMembers.map(m => api.getPendingPayroll(m.id)))
+    const next = {}
+    let failed = false
+    results.forEach((r, i) => {
+      if (r.status === 'fulfilled') next[teamMembers[i].id] = r.value
+      else failed = true
     })
+    setPendingMap(next)
+    setPendingError(failed ? 'No se pudo calcular la nómina de alguna especialista. Revisa tu conexión y recarga.' : '')
+  }, [teamMembers])
 
-    const totalGenerated = validApps.reduce((acc, a) => acc + (Number(a.price) || 0), 0)
-    const grossCommission = validApps.reduce((acc, a) => {
-      const comm = a.commissionAmount !== undefined && a.commissionAmount !== null
-        ? Number(a.commissionAmount)
-        : Math.round(((Number(a.price) || 0) * rate) / 100)
-      return acc + comm
-    }, 0)
+  useEffect(() => {
+    if (teamMembers.length > 0) loadPending()
+  }, [teamMembers.length, payrollRecords.length, appointments.length, transactions.length, loadPending])
 
-    const pendingAdvances = transactions
-      .filter(t => {
-        if (t.specialistId !== memberId || t.category !== 'Anticipo Especialista') return false
-        const txTs = t.date ? new Date(t.date).getTime() : 0
-        return txTs > lastSettledTs
-      })
-      .reduce((acc, t) => acc + (Number(t.amount) || 0), 0)
-
-    const commissionAmount = Math.max(0, grossCommission - pendingAdvances)
-    const salonRetention = Math.max(0, totalGenerated - grossCommission)
-
+  const calculateCommissionForMember = (memberId) => {
+    const p = pendingMap[memberId]
+    if (!p) {
+      return { finishedCount: 0, totalGenerated: 0, grossCommission: 0, pendingAdvances: 0, commissionAmount: 0, salonRetention: 0, carried: 0, unavailable: true }
+    }
     return {
-      finishedCount: validApps.length,
-      totalGenerated,
-      grossCommission,
-      pendingAdvances,
-      commissionAmount,
-      salonRetention
+      finishedCount: p.services.length,
+      totalGenerated: p.grossRevenue,
+      grossCommission: p.commissionEarned,
+      pendingAdvances: p.advancesDeducted,
+      reversals: p.reversalsDeducted,
+      previousBalance: p.previousBalance,
+      commissionAmount: p.toPay,
+      salonRetention: Math.max(0, p.grossRevenue - p.commissionEarned),
+      carried: p.carriedBalance,
+      unavailable: false,
     }
   }
 
   // Summary metrics across all team members
-  const allStats = teamMembers.map(m => calculateCommissionForMember(m.id, m.commissionRate))
+  const allStats = teamMembers.map(m => calculateCommissionForMember(m.id))
   const totalBilledAll = allStats.reduce((acc, s) => acc + s.totalGenerated, 0)
   const totalPayrollAll = allStats.reduce((acc, s) => acc + s.commissionAmount, 0)
   const totalCompletedApps = allStats.reduce((acc, s) => acc + s.finishedCount, 0)
 
   const handlePayWorker = async (member, stats) => {
-    if (stats.finishedCount === 0 || (stats.commissionAmount <= 0 && stats.pendingAdvances <= 0)) {
+    if (isPaying) return
+    if (stats.unavailable) {
+      alert('Todavía no se pudo calcular esta nómina. Espera un momento o recarga la página.')
+      return
+    }
+    if (stats.finishedCount === 0 && stats.pendingAdvances <= 0 && stats.commissionAmount <= 0) {
       alert(`No hay servicios pendientes de liquidación para ${member.name}.`)
       return
     }
 
-    const advanceNote = stats.pendingAdvances > 0
-      ? `\n(Descontando $${stats.pendingAdvances.toLocaleString()} COP de anticipos previos)`
-      : ''
+    const lines = [
+      `Comisiones: $${stats.grossCommission.toLocaleString()} COP`,
+      stats.reversals ? `Citas anuladas ya pagadas: -$${stats.reversals.toLocaleString()} COP` : null,
+      stats.pendingAdvances ? `Anticipos: -$${stats.pendingAdvances.toLocaleString()} COP` : null,
+      stats.previousBalance ? `Saldo anterior: ${stats.previousBalance < 0 ? '-' : '+'}$${Math.abs(stats.previousBalance).toLocaleString()} COP` : null,
+      stats.carried ? `Queda pendiente para la próxima nómina: $${stats.carried.toLocaleString()} COP` : null,
+    ].filter(Boolean).join('\n')
 
-    if (window.confirm(`¿Confirmar liquidación de nómina por $${stats.commissionAmount.toLocaleString()} COP netos a favor de ${member.name}?${advanceNote}`)) {
+    if (window.confirm(`¿Pagar $${stats.commissionAmount.toLocaleString()} COP a ${member.name}?\n\n${lines}`)) {
+      setIsPaying(true)
       try {
         await settlePayroll({
           specialistId: member.id,
           periodEnd: getLocalDateString(),
-          paymentMethod: 'Efectivo'
+          paymentMethod: 'Efectivo',
+          expectedNet: stats.commissionAmount,
         })
-        alert(`¡Liquidación de Nómina por $${stats.commissionAmount.toLocaleString()} COP registrada y auditada exitosamente para ${member.name}!`)
+        alert(`Nómina de ${member.name} pagada y registrada.`)
+        loadPending()
       } catch (err) {
-        alert(err?.message || 'No se pudo completar la liquidación de nómina en PostgreSQL.')
+        alert(err?.message || 'No se pudo completar la liquidación de nómina.')
+        loadPending()
+      } finally {
+        setIsPaying(false)
       }
     }
   }
 
+  const handleVoidLastPayroll = async (member) => {
+    const last = payrollRecords
+      .filter(r => r.specialistId === member.id && r.status !== 'Anulado')
+      .sort((a, b) => new Date(b.authorizedAt || b.periodEnd).getTime() - new Date(a.authorizedAt || a.periodEnd).getTime())[0]
+    if (!last) {
+      alert('No hay una liquidación para anular.')
+      return
+    }
+    const reason = window.prompt(`Vas a anular la última nómina de ${member.name} ($${Number(last.netCommissionTotal || 0).toLocaleString()} COP).\nEl pago queda registrado y se hace el movimiento contrario. ¿Por qué?`)
+    if (!reason || !reason.trim()) return
+    try {
+      await api.voidPayroll(last.id, reason.trim())
+      alert('Nómina anulada. Las citas vuelven a estar pendientes de pago.')
+      window.location.reload()
+    } catch (err) {
+      alert(err?.message || 'No se pudo anular la nómina.')
+    }
+  }
   const handleAddMemberSubmit = async (e) => {
     e.preventDefault()
     if (!name || !role) return
@@ -201,10 +229,12 @@ export default function AdminEquipo() {
         </div>
       </div>
 
+      {pendingError && <p style={{ color: '#ffb4a8', margin: '8px 0' }}>{pendingError}</p>}
+
       {/* WORKERS GRID */}
       <div className={styles.workersGrid}>
         {teamMembers.map(member => {
-          const stats = calculateCommissionForMember(member.id, member.commissionRate)
+          const stats = calculateCommissionForMember(member.id)
 
           return (
             <div key={member.id} className={styles.workerCard}>
@@ -270,10 +300,13 @@ export default function AdminEquipo() {
                   type="button"
                   className={styles.payBtn}
                   onClick={() => handlePayWorker(member, stats)}
-                  disabled={stats.commissionAmount === 0}
+                  disabled={stats.commissionAmount === 0 || isPaying || stats.unavailable}
                 >
                   <DollarSign size={16} />
                   <span>Liquidar & Pagar Nómina</span>
+                </button>
+                <button type="button" className={styles.editRateBtn} onClick={() => handleVoidLastPayroll(member)} title="Deshace la última liquidación de esta especialista">
+                  Anular última liquidación
                 </button>
               </div>
             </div>
@@ -375,8 +408,10 @@ export default function AdminEquipo() {
               <div className={styles.formGroup}>
                 <label>PIN Maestro de la Dueña</label>
                 <input
-                  type="text"
-                  placeholder="Ej. 202626"
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="PIN Maestro (6 números)"
                   value={commissionOwnerPin}
                   onChange={e => setCommissionOwnerPin(e.target.value)}
                   maxLength={8}

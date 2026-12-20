@@ -1,10 +1,9 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards, Res } from '@nestjs/common';
+﻿import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards, Res, Request } from '@nestjs/common';
 import { Response } from 'express';
 import { TeamService } from './team.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
-import { OwnerPinGuard } from '../common/guards/owner-pin.guard';
 
 @Controller('api')
 export class TeamController {
@@ -26,21 +25,21 @@ export class TeamController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Post('admin/team')
-  async createTeamMember(@Body() body: any) {
-    return this.teamService.create(body);
+  async createTeamMember(@Body() body: any, @Request() req: any) {
+    return this.teamService.create(body, req.user);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard, OwnerPinGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Put('admin/team/:id')
-  async updateTeamMember(@Param('id') id: string, @Body() body: any) {
-    return this.teamService.update(id, body);
+  async updateTeamMember(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.teamService.update(id, body, req.user);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Delete('admin/team/:id')
-  async deleteTeamMember(@Param('id') id: string) {
-    return this.teamService.delete(id);
+  async deleteTeamMember(@Param('id') id: string, @Request() req: any) {
+    return this.teamService.delete(id, req.user);
   }
 }

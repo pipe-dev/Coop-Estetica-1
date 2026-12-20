@@ -110,13 +110,17 @@ export const getAdminHeaders = () => {
 }
 
 export const authFetch = async (url, options = {}) => {
-  const token = typeof window !== 'undefined' ? (sessionStorage.getItem('spa_admin_token') || localStorage.getItem('spa_admin_token')) : null
+  const adminToken = typeof window !== 'undefined' ? (sessionStorage.getItem('spa_admin_token') || localStorage.getItem('spa_admin_token')) : null
+  // El acceso de solo telemetría vive aparte para no pisar la sesión de administración.
+  const telemetryToken = typeof window !== 'undefined' && String(url).includes('/system-logs') ? sessionStorage.getItem('spa_telemetry_token') : null
+  const token = adminToken || telemetryToken
   if (!token || token.startsWith('local-')) {
     purgeAdminAuth('Sesión no autenticada o inválida.')
     throw new Error('401 Unauthorized: Sesión expirada o no iniciada')
   }
 
   const adminHeaders = getAdminHeaders()
+  if (telemetryToken && !adminToken) adminHeaders['Authorization'] = `Bearer ${telemetryToken}`
   const headers = {
     ...adminHeaders,
     ...(options.headers || {})
@@ -183,7 +187,8 @@ export const api = {
         body: JSON.stringify({ pin: String(pin).trim() }),
       })
       if (res.status === 429) {
-        return { valid: false, rateLimited: true, error: 'Demasiados intentos. Espera 30 segundos antes de reintentar.' }
+        const lim = await res.json().catch(() => ({}))
+        return { valid: false, rateLimited: true, error: lim.message || 'Demasiados intentos. Espera unos minutos antes de reintentar.' }
       }
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}))
@@ -196,12 +201,12 @@ export const api = {
     }
   },
 
-  async setPersonalPin(teamMemberId, newPin) {
-    const res = await authFetch(`${API_BASE_URL}/auth/personal-pin`, {
+  async changeMyPin(currentPin, newPin) {
+    const res = await authFetch(`${API_BASE_URL}/auth/change-my-pin`, {
       method: 'POST',
-      body: JSON.stringify({ teamMemberId, newPin }),
+      body: JSON.stringify({ currentPin, newPin }),
     })
-    return parseApiJsonOrThrow(res, 'Error al establecer el PIN personal')
+    return parseApiJsonOrThrow(res, 'No se pudo cambiar el PIN')
   },
 
   async bindSpecialistSession(teamMemberId, baseToken) {
@@ -753,22 +758,64 @@ export const api = {
     return parseApiJsonOrThrow(res, 'Error al registrar anticipo')
   },
 
-  // ----------------------------------------------------
-  // 10. AUTENTICACIÓN
-  // ----------------------------------------------------
-  async login(email, password) {
-    const res = await fetch(`${API_BASE_URL}/auth/login`, {
+  async voidCashTransaction(id, reason) {
+    const res = await authFetch(`${API_BASE_URL}/cash/transactions/${id}/void`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, pass: password }),
+      body: JSON.stringify({ reason }),
     })
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}))
-      throw new Error(err.message || 'Credenciales inválidas')
-    }
-    return await res.json()
+    return parseApiJsonOrThrow(res, 'No se pudo anular el movimiento')
   },
 
+  async getPendingPayroll(specialistId, periodEnd) {
+    const params = new URLSearchParams({ specialistId })
+    if (periodEnd) params.append('periodEnd', periodEnd)
+    const res = await authFetch(`${API_BASE_URL}/cash/payroll/pending?${params.toString()}`)
+    return parseApiJsonOrThrow(res, 'No se pudo calcular la nómina')
+  },
+
+  async voidPayroll(id, reason) {
+    const res = await authFetch(`${API_BASE_URL}/cash/payroll/${id}/void`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    })
+    return parseApiJsonOrThrow(res, 'No se pudo anular la nómina')
+  },
+
+  async explainCashDifference(sessionId, note) {
+    const res = await authFetch(`${API_BASE_URL}/cash/sessions/${sessionId}/explain`, {
+      method: 'POST',
+      body: JSON.stringify({ note }),
+    })
+    return parseApiJsonOrThrow(res, 'No se pudo guardar la explicación')
+  },
+  // ----------------------------------------------------
+  // 10. USUARIOS, PIN PERSONAL Y AUDITORÍA
+  // ----------------------------------------------------
+  async getUsers() {
+    const res = await authFetch(`${API_BASE_URL}/admin/users`)
+    return parseApiJsonOrThrow(res, 'No se pudo cargar la lista de usuarios')
+  },
+
+  async createUser(data) {
+    const res = await authFetch(`${API_BASE_URL}/admin/users`, { method: 'POST', body: JSON.stringify(data) })
+    return parseApiJsonOrThrow(res, 'No se pudo crear el usuario')
+  },
+
+  async updateUser(id, data) {
+    const res = await authFetch(`${API_BASE_URL}/admin/users/${id}`, { method: 'PUT', body: JSON.stringify(data) })
+    return parseApiJsonOrThrow(res, 'No se pudo actualizar el usuario')
+  },
+
+  async getAuditLog({ from, to, search, page = 1, limit = 50 } = {}) {
+    const params = new URLSearchParams()
+    if (from) params.append('from', from)
+    if (to) params.append('to', to)
+    if (search) params.append('search', search)
+    params.append('page', String(page))
+    params.append('limit', String(limit))
+    const res = await authFetch(`${API_BASE_URL}/admin/audit?${params.toString()}`)
+    return parseApiJsonOrThrow(res, 'No se pudo cargar el historial')
+  },
   // ----------------------------------------------------
   // 11. TELEMETRÍA Y LOGS DEL SISTEMA
   // ----------------------------------------------------
@@ -840,7 +887,7 @@ export const api = {
         const data = await res.json()
         if (data?.accessToken) {
           try {
-            sessionStorage.setItem('spa_admin_token', data.accessToken)
+            sessionStorage.setItem('spa_telemetry_token', data.accessToken)
           } catch {}
         }
         return !!(data?.valid || data?.success)

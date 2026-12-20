@@ -25,9 +25,9 @@ export default function CancelAppointmentModal({ appointment, onClose }) {
     if (!reason || isSubmitting) return
 
     // Si la cita está pagada, la dueña debe autenticar con PIN Maestro para crear el contra-asiento.
-    if (isPaid && (!currentUserRole === 'OWNER' || !ownerPin.trim())) {
+    if (isPaid && !ownerPin.trim()) {
       setShowOwnerPin(true)
-      alert('Esta cita ya fue pagada. Solo la Dueña puede anularla generando un contra-asiento. Ingresa el PIN Maestro.')
+      alert('Esta cita ya fue pagada. Para anularla escribe el PIN Maestro; el cobro no se borra, se registra el movimiento contrario.')
       return
     }
 
@@ -146,8 +146,10 @@ export default function CancelAppointmentModal({ appointment, onClose }) {
                 <div className={styles.formGroup}>
                   <label>PIN Maestro de la Dueña (requerido para anular cita pagada y generar contra-asiento)</label>
                   <input
-                    type="text"
-                    placeholder="Ej. 202626"
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="PIN Maestro (6 números)"
                     value={ownerPin}
                     onChange={e => setOwnerPin(e.target.value)}
                     maxLength={8}
@@ -155,7 +157,7 @@ export default function CancelAppointmentModal({ appointment, onClose }) {
                     required
                   />
                   <span style={{ fontSize: '0.75rem', color: '#b45309', display: 'block', marginTop: '4px' }}>
-                    Solo la Dueña (OWNER) puede anular citas ya pagadas. Se genera un contra-asiento de "Anulación de Servicio".
+                    Anular una cita pagada exige el PIN Maestro. El cobro original no se borra: se registra el movimiento contrario "Anulación de Servicio".
                   </span>
                 </div>
               )}

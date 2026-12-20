@@ -1,10 +1,12 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { sanitizeString, sanitizePhone, sanitizeEmail } from '../common/utils/sanitizer';
+import { OperationsService } from '../common/operations.service';
+import { Actor } from '../common/actor';
 
 @Injectable()
 export class ClientsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private readonly ops: OperationsService) {}
 
   async getAllClients(search?: string, limit = 300) {
     const safeLimit = Math.min(Math.max(Number(limit) || 300, 1), 1000);
@@ -68,6 +70,7 @@ export class ClientsService {
     return this.prisma.client.upsert({
       where: { phone: cleanPhone },
       update: {
+        deletedAt: null,
         name: cleanName,
         email: cleanEmail || undefined,
         notes: cleanNotes || undefined,
@@ -109,10 +112,13 @@ export class ClientsService {
     });
   }
 
-  async deleteClient(id: string) {
-    return this.prisma.client.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+  async deleteClient(id: string, actor?: Actor) {
+    const client = await this.prisma.client.findFirst({ where: { id, deletedAt: null } });
+    if (!client) throw new NotFoundException('Cliente no encontrado');
+    return this.ops.run(actor || ({ id: 'sistema', name: 'Sistema', role: 'SYSTEM' } as any), `clientes.eliminar:${id}`, async (tx) => {
+      const c = await tx.client.update({ where: { id }, data: { deletedAt: new Date() } });
+      await this.ops.audit(tx, actor, 'CLIENTE_ELIMINADO', `Elimino a la clienta ${client.name}`, { clienteId: id });
+      return c;
     });
   }
 }

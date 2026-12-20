@@ -210,19 +210,15 @@ export default function AdminAgenda() {
     const mObj = teamMembers.find(m => m.id === editSpecialistId)
 
     try {
+      // El precio, la comisión y el estado los define el servidor: aquí solo se corrigen datos de la cita.
       await updateAppointment(editingAppointment.id, {
         clientName: editClientName,
         clientPhone: editClientPhone,
-        serviceId: editServiceId,
-        serviceName: sObj?.name || editingAppointment.serviceName,
-        // En citas ya pagadas el precio queda congelado (el backend también lo bloquea).
-        price: isPaid ? editingAppointment.price : (sObj?.price || editingAppointment.price),
-        specialistId: editSpecialistId,
-        specialistName: mObj?.name || editingAppointment.specialistName,
-        date: editDate,
-        time: editTime,
-        status: editStatus
+        ...(isPaid ? {} : { serviceId: editServiceId, specialistId: editSpecialistId, date: editDate, time: editTime }),
       })
+      if (!isPaid && editStatus !== editingAppointment.status && ['Reservada', 'En Atención'].includes(editStatus)) {
+        await updateAppointmentStatus(editingAppointment.id, editStatus)
+      }
       setEditingAppointment(null)
     } catch (err) {
       alert(err?.message || 'Error al actualizar la cita.')

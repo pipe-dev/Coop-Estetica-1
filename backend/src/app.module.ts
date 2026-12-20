@@ -1,10 +1,12 @@
-import { Module } from '@nestjs/common';
+﻿import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { ClientThrottlerGuard } from './common/guards/client-throttler.guard';
 import { APP_GUARD } from '@nestjs/core';
 
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
+import { CoreModule } from './common/core.module';
 import { ServicesModule } from './services/services.module';
 import { ProductsModule } from './products/products.module';
 import { AppointmentsModule } from './appointments/appointments.module';
@@ -15,7 +17,6 @@ import { ClientsModule } from './clients/clients.module';
 import { AiModule } from './ai/ai.module';
 import { TelemetryModule } from './telemetry/telemetry.module';
 import { MediaModule } from './media/media.module';
-import { IdempotencyModule } from './idempotency/idempotency.module';
 import { AppController } from './app.controller';
 
 @Module({
@@ -36,6 +37,7 @@ import { AppController } from './app.controller';
     ]),
     PrismaModule,
     AuthModule,
+    CoreModule,
     ServicesModule,
     ProductsModule,
     AppointmentsModule,
@@ -46,12 +48,11 @@ import { AppController } from './app.controller';
     AiModule,
     TelemetryModule,
     MediaModule,
-    IdempotencyModule,
   ],
   providers: [
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: ClientThrottlerGuard,
     },
   ],
 })

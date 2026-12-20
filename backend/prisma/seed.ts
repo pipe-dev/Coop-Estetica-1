@@ -4,6 +4,10 @@ import * as bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 async function main() {
+  const dbUrl = process.env.DATABASE_URL || '';
+  if (!/@(127\.0\.0\.1|localhost)[:/]/.test(dbUrl)) {
+    throw new Error('SEED BLOQUEADO: este script borra todas las tablas y solo corre contra una base local (127.0.0.1 o localhost).');
+  }
   console.log('Iniciando reseteo 100% Virgen (Campos en blanco)...');
 
   // 1. Eliminar datos operativos
@@ -23,7 +27,7 @@ async function main() {
   await prisma.teamMember.deleteMany();
 
   const defaultPasswordHash = await bcrypt.hash('admin123', 10);
-  const defaultMasterPinHash = await bcrypt.hash('202626', 10);
+  const defaultMasterPinHash = await bcrypt.hash(process.env.SEED_MASTER_PIN || '482913', 10);
 
   // 2. Configuración Base 100% Virgen (Todo en blanco para llenado de la dueña)
   await prisma.businessConfig.upsert({
@@ -41,11 +45,6 @@ async function main() {
       ownerEmail: '',
       adminEmail: '',
       masterPinHash: defaultMasterPinHash,
-      masterPin: '202626',
-      servicesAdminPin: '111111',
-      productsAdminPin: '222222',
-      adminPin: '111111',
-      specialistPin: '777777',
     },
     create: {
       id: 'singleton',
@@ -61,11 +60,6 @@ async function main() {
       ownerEmail: '',
       adminEmail: '',
       masterPinHash: defaultMasterPinHash,
-      masterPin: '202626',
-      servicesAdminPin: '111111',
-      productsAdminPin: '222222',
-      adminPin: '111111',
-      specialistPin: '777777',
     },
   });
 

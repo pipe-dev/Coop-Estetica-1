@@ -23,12 +23,15 @@ enum Role {
 
 model User {
   id           String      @id @default(uuid())
-  email        String      @unique
-  passwordHash String
+  email        String?     @unique // Opcional: el personal entra con PIN
+  passwordHash String?
   name         String
   role         Role        @default(SPECIALIST)
   active       Boolean     @default(true)
-  
+  pinHash      String?     // PIN personal (Bcrypt)
+  pinLookup    String?     @unique // Huella HMAC del PIN: ubica a la persona sin probar hash por hash e impide PIN repetidos
+  lastLoginAt  DateTime?
+
   // Enlace opcional si el usuario es una especialista del equipo
   teamMemberId String?     @unique
   teamMember   TeamMember? @relation(fields: [teamMemberId], references: [id])
@@ -54,19 +57,12 @@ model BusinessConfig {
   promoBanner    String?   @default("")
   ownerEmail     String?   @default("")
   adminEmail     String?   @default("")
-  masterPinHash  String?   // Hash Bcrypt del PIN de la dueña (solo hash, nunca texto plano)
-  servicesAdminPinHash String?   // Hash Bcrypt del PIN de administradora de servicios
-  productsAdminPinHash String?   // Hash Bcrypt del PIN de administradora de productos
-  adminPinHash   String?   // Hash Bcrypt del PIN de administradora (recepción)
-  specialistPinHash String?   // Hash Bcrypt del PIN de especialistas
-  telemetryPinHash   String?   // Hash Bcrypt del PIN de telemetría
-  // Las columnas de texto plano se mantienen solo por retrocompatibilidad durante la migración; no se escriben nuevos valores en texto plano.
-  masterPin      String?   
-  servicesAdminPin String?   
-  productsAdminPin String?   
-  adminPin       String?   
-  specialistPin  String?   
-  telemetryPin   String?   
+  // PINs: solo se guarda el hash Bcrypt. Vacío = ese PIN no abre (no hay PIN de fábrica).
+  masterPinHash        String?   // PIN Maestro de la Propietaria
+  servicesAdminPinHash String?   // PIN compartido: administración de servicios
+  productsAdminPinHash String?   // PIN compartido: administración de productos
+  specialistPinHash    String?   // PIN compartido: especialistas
+  telemetryPinHash     String?   // PIN de la consola de telemetría
   updatedAt      DateTime  @updatedAt
 }
 
@@ -90,7 +86,6 @@ model TeamMember {
   user           User?
   appointments   Appointment[]
   payrollRecords PayrollRecord[]
-  pinHash        String?   // PIN personal de la especialista (hash Bcrypt). Solo para acceso propio.
 
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
@@ -217,12 +212,23 @@ model Appointment {
   canceledAt       DateTime?
   deletedAt        DateTime? // Borrado lógico
 
+  // Contabilidad: la cita cuenta en el día en que se cobró, aunque se haya anulado después.
+  paidAt            DateTime?
+  payrollRecordId   String? // Nómina en la que se pagó su comisión
+  payrollRecord     PayrollRecord? @relation("CitasLiquidadas", fields: [payrollRecordId], references: [id], onDelete: Restrict)
+  payrollReversalId String? // Nómina en la que se descontó la comisión por haberse anulado después de pagarla
+  payrollReversal   PayrollRecord? @relation("ComisionesDevueltas", fields: [payrollReversalId], references: [id], onDelete: Restrict)
+  transaction       Transaction?
+
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 
   @@index([date, status])
   @@index([specialistId, date])
   @@index([clientId])
+  @@index([paidAt])
+  @@index([payrollRecordId])
+  @@index([payrollReversalId])
 }
 
 // ----------------------------------------------------
@@ -241,6 +247,11 @@ model CashSession {
   reconciliationStatus String?       // Cuadrada Perfecta, Pendiente Reconciliación, Reconciliada
   reconciliationId     String?
   closingNotes         String?
+  differenceNote       String?       // Explicación de quien cerró con diferencia (se escribe una sola vez)
+  resolutionType       String?       // Cómo resolvió la Propietaria la diferencia
+  resolutionReason     String?
+  reconciledBy         String?
+  reconciledAt         DateTime?
   openedAt             DateTime      @default(now())
   closedAt             DateTime?
   deletedAt            DateTime?     // Borrado lógico
@@ -255,6 +266,7 @@ model Transaction {
   sessionId     String?
   session       CashSession? @relation(fields: [sessionId], references: [id])
   appointmentId String?      @unique // Evita doble cobro de la misma cita en PostgreSQL
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
   // Contra-asiento: cobro que este movimiento anula. Único: un cobro solo se anula una vez.
   reversalOfId  String?      @unique
   reversalOf    Transaction? @relation("ContraAsiento", fields: [reversalOfId], references: [id], onDelete: Restrict)
@@ -268,12 +280,20 @@ model Transaction {
   specialistName String?
   serviceCategoryId String?
   serviceCategoryName String?
-  date          DateTime     @default(now())
+  productId     String?      // Venta de tienda: producto y unidades, para devolver inventario si se anula
+  quantity      Int?
+  payrollRecordId String?    // Nómina que descontó este anticipo o que pagó este movimiento
+  payrollRecord PayrollRecord? @relation("MovimientosDeNomina", fields: [payrollRecordId], references: [id], onDelete: Restrict)
+  date          DateTime     @default(now()) // Día al que pertenece el movimiento
+  createdAt     DateTime     @default(now()) // Momento real en que se registró
+  createdBy     String?      // Nombre de quien lo registró
   deletedAt     DateTime?     // Borrado lógico
 
   @@index([date])
   @@index([category, date])
   @@index([sessionId])
+  @@index([specialistId, category])
+  @@index([payrollRecordId])
 }
 
 // ----------------------------------------------------
@@ -289,12 +309,22 @@ model PayrollRecord {
   totalServicesCount  Int
   grossRevenue        Int      // Total bruto generado (entero)
   advancesDeducted    Int?     @default(0) // Anticipos descontados en este corte
+  reversalsDeducted   Int      @default(0) // Comisiones ya pagadas de citas que se anularon después
+  previousBalance     Int      @default(0) // Saldo que venía de la nómina anterior (negativo: la especialista debía)
+  carriedBalance      Int      @default(0) // Saldo que pasa a la próxima nómina (negativo: queda debiendo)
   netCommissionTotal  Int      // Total neto a pagar a la especialista (entero)
   paymentMethod       String?    @default("Efectivo")
-  status              String     @default("Pagado")
+  status              String     @default("Pagado") // Pagado, Anulado
   authorizedBy        String     @default("Catheryne Ríos (Propietaria)")
   authorizedAt        DateTime   @default(now())
+  voidedAt            DateTime?  // Anulación: la nómina se conserva y su pago se reversa con un contra-asiento
+  voidedBy            String?
+  voidReason          String?
   deletedAt           DateTime?  // Borrado lógico
+
+  appointments        Appointment[] @relation("CitasLiquidadas")
+  reversedAppointments Appointment[] @relation("ComisionesDevueltas")
+  transactions        Transaction[] @relation("MovimientosDeNomina")
 
   @@index([specialistId, authorizedAt])
 }
@@ -321,12 +351,13 @@ model SecurityAuditLog {
   userId      String?  // Id de la sesión (ej. admin-owner). No es llave foránea: quien entra con PIN no existe en User
   userName    String?
   userRole    String?
-  action      String   // Ej: CHANGE_PRICE, CHANGE_COMMISSION, CASH_RECONCILIATION, MASTER_PIN_VERIFY
-  details     String   // JSON descriptivo con valor anterior y valor nuevo
+  action      String   // Ej: CITA_COBRADA, COMISION_CAMBIADA, CAJA_CERRADA, PIN_FALLIDO
+  details     String   // JSON: { resumen: texto para leer, ...datos con valor anterior y nuevo }
   ipAddress   String?
   timestamp   DateTime @default(now())
 
   @@index([timestamp])
+  @@index([action, timestamp])
 }
 
 // ----------------------------------------------------

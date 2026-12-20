@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Patch, Delete, Body, Param, UseGuards, Res } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Body, Param, UseGuards, Res, Request } from '@nestjs/common';
 import { Response } from 'express';
 import { ProductsService } from './products.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -27,8 +27,8 @@ export class ProductsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_PRODUCTOS')
   @Post('admin/products')
-  async createProduct(@Body() body: any) {
-    return this.productsService.create(body);
+  async createProduct(@Body() body: any, @Request() req: any) {
+    return this.productsService.create(body, req.user);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -41,8 +41,8 @@ export class ProductsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_PRODUCTOS')
   @Put('admin/products/:id')
-  async updateProduct(@Param('id') id: string, @Body() body: any) {
-    return this.productsService.update(id, body);
+  async updateProduct(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.productsService.update(id, body, req.user);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -55,14 +55,14 @@ export class ProductsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS', 'ADMIN_PRODUCTOS')
   @Post('admin/products/:id/sell')
-  async sellProduct(@Param('id') id: string, @Body() body: { qty?: number; paymentMethod?: string; clientName?: string; notes?: string }) {
-    return this.productsService.sellProduct(id, body);
+  async sellProduct(@Param('id') id: string, @Body() body: { qty?: number; paymentMethod?: string; clientName?: string; notes?: string }, @Request() req: any) {
+    return this.productsService.sellProduct(id, body, req.user);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_PRODUCTOS')
   @Delete('admin/products/:id')
-  async deleteProduct(@Param('id') id: string) {
-    return this.productsService.delete(id);
+  async deleteProduct(@Param('id') id: string, @Request() req: any) {
+    return this.productsService.delete(id, req.user);
   }
 }

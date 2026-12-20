@@ -15,7 +15,7 @@ export class AiController {
     if (req.user?.role !== 'OWNER') {
       throw new ForbiddenException('Acceso denegado: Catheryne AI es exclusiva de la Propietaria.');
     }
-    return this.aiService.generateChatCompletion(body.messages || []);
+    return this.aiService.generateChatCompletion(body.messages || [], req.user);
   }
 
   @UseGuards(JwtAuthGuard)
