@@ -18,12 +18,14 @@ const btnGhost = { ...btn, background: 'transparent', color: '#D4AF37', border: 
 
 export default function AdminUsuarios() {
   const { teamMembers = [], currentUserRole } = useAdmin()
+  const canManage = currentUserRole === 'OWNER' || currentUserRole === 'ADMIN_SERVICIOS'
+  const roleOptions = ROLES.filter(r => currentUserRole === 'OWNER' || r.value !== 'OWNER')
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const [form, setForm] = useState({ name: '', role: 'ADMIN_SERVICIOS', teamMemberId: '', pin: '' })
+  const [form, setForm] = useState({ name: '', role: 'SPECIALIST', teamMemberId: '', pin: '' })
   const [pinEdit, setPinEdit] = useState({}) // id -> nuevo PIN
 
   const load = useCallback(async () => {
@@ -37,10 +39,10 @@ export default function AdminUsuarios() {
     }
   }, [])
 
-  useEffect(() => { if (currentUserRole === 'OWNER') load() }, [currentUserRole, load])
+  useEffect(() => { if (canManage) load() }, [canManage, load])
 
-  if (currentUserRole !== 'OWNER') {
-    return <div style={{ color: '#fff', padding: 24 }}>Solo la Propietaria puede administrar usuarios.</div>
+  if (!canManage) {
+    return <div style={{ color: '#fff', padding: 24 }}>No tienes permiso para administrar usuarios.</div>
   }
 
   const run = async (action, okMessage) => {
@@ -112,7 +114,7 @@ export default function AdminUsuarios() {
           <div>
             <label style={label}>Qué puede hacer</label>
             <select style={input} value={form.role} onChange={e => setForm({ ...form, role: e.target.value, teamMemberId: '' })}>
-              {ROLES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+              {roleOptions.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
             </select>
           </div>
           {form.role === 'SPECIALIST' && (
@@ -143,7 +145,7 @@ export default function AdminUsuarios() {
         {!loading && users.length === 0 && (
           <div style={{ color: '#aaa', fontSize: '0.9rem' }}>Aún no hay personas con PIN propio. Mientras tanto siguen abriendo el PIN Maestro y los PIN compartidos.</div>
         )}
-        {users.map(user => (
+        {users.filter(u => currentUserRole === 'OWNER' || u.role !== 'OWNER').map(user => (
           <div key={user.id} style={{ borderTop: '1px solid rgba(255,255,255,0.08)', padding: '12px 0', opacity: user.active ? 1 : 0.55 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
               <div>

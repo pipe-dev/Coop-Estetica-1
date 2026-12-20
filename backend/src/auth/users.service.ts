@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException , ForbiddenException } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { Actor } from '../common/actor';
 import { OperationsService, Tx } from '../common/operations.service';
@@ -78,9 +78,17 @@ export class UsersService {
     return member.id;
   }
 
+  /** La administración de servicios maneja los PIN del personal, pero no toca a la Propietaria. */
+  private assertCanManage(actor: Actor, targetRole: Role) {
+    if (actor.role !== 'OWNER' && targetRole === 'OWNER') {
+      throw new ForbiddenException('Solo la Propietaria puede crear o cambiar usuarios de Propietaria.');
+    }
+  }
+
   async create(data: UserInput, actor: Actor) {
     const name = this.parseName(data.name);
     const role = this.parseRole(data.role);
+    this.assertCanManage(actor, role);
     const pin = this.pins.assertNewPin(data.pin, 'PIN personal');
     await this.pins.assertUnused(pin);
     const pinHash = await this.pins.hash(pin);
@@ -102,6 +110,9 @@ export class UsersService {
   async update(id: string, data: UserInput, actor: Actor) {
     const current = await this.prisma.user.findUnique({ where: { id } });
     if (!current) throw new NotFoundException('Ese usuario no existe.');
+    this.assertCanManage(actor, current.role);
+    if (data.role !== undefined) this.assertCanManage(actor, this.parseRole(data.role));
+    if (actor.id === id && actor.role !== 'OWNER' && data.active === false) throw new ForbiddenException('No puedes desactivarte a ti misma.');
 
     let newPin: { pinHash: string; pinLookup: string } | null = null;
     if (this.pins.normalize(data.pin)) {

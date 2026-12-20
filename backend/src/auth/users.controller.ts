@@ -5,7 +5,7 @@ import { JwtAuthGuard } from './jwt-auth.guard';
 import { UsersService } from './users.service';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('OWNER')
+@Roles('OWNER', 'ADMIN_SERVICIOS')
 @Controller('api/admin/users')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}

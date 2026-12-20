@@ -111,7 +111,7 @@ export default function AdminLayout({ adminTabs = [] }) {
         navigate('/admin/agenda', { replace: true })
       }
     } else if (currentUserRole === 'ADMIN_SERVICIOS') {
-      const allowedServicios = ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/notificaciones']
+      const allowedServicios = ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/usuarios', '/admin/notificaciones']
       if (!allowedServicios.includes(location.pathname)) {
         navigate('/admin/agenda', { replace: true })
       }
@@ -156,7 +156,7 @@ export default function AdminLayout({ adminTabs = [] }) {
       return item.path === '/admin/agenda' || item.path === '/admin/historial'
     }
     if (currentUserRole === 'ADMIN_SERVICIOS') {
-      return ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/notificaciones'].includes(item.path)
+      return ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/usuarios', '/admin/notificaciones'].includes(item.path)
     }
     if (currentUserRole === 'ADMIN_PRODUCTOS') {
       return ['/admin/productos', '/admin/notificaciones'].includes(item.path)
