@@ -12,12 +12,11 @@ import { Actor } from '../common/actor';
 import { sanitizeString } from '../common/utils/sanitizer';
 
 const PIN_FIELDS: Array<{
-  field: 'masterPin' | 'adminPin' | 'servicesAdminPin' | 'productsAdminPin' | 'specialistPin';
-  hashField: 'masterPinHash' | 'adminPinHash' | 'servicesAdminPinHash' | 'productsAdminPinHash' | 'specialistPinHash';
+  field: 'masterPin' | 'servicesAdminPin' | 'productsAdminPin' | 'specialistPin';
+  hashField: 'masterPinHash' | 'servicesAdminPinHash' | 'productsAdminPinHash' | 'specialistPinHash';
   label: string;
 }> = [
   { field: 'masterPin', hashField: 'masterPinHash', label: 'PIN Maestro' },
-  { field: 'adminPin', hashField: 'adminPinHash', label: 'PIN de administración general' },
   { field: 'servicesAdminPin', hashField: 'servicesAdminPinHash', label: 'PIN de administración de servicios' },
   { field: 'productsAdminPin', hashField: 'productsAdminPinHash', label: 'PIN de administración de productos' },
   { field: 'specialistPin', hashField: 'specialistPinHash', label: 'PIN de especialistas' },
