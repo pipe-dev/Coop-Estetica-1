@@ -61,6 +61,20 @@ export class ProductsController {
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_PRODUCTOS')
+  @Get('admin/products/sales')
+  async listSales() {
+    return this.productsService.listSales();
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_PRODUCTOS')
+  @Post('admin/products/sales/:id/void')
+  async voidSale(@Param('id') id: string, @Body() body: { reason?: string }, @Request() req: any) {
+    return this.productsService.voidSale(id, body?.reason, req.user);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_PRODUCTOS')
   @Delete('admin/products/:id')
   async deleteProduct(@Param('id') id: string, @Request() req: any) {
     return this.productsService.delete(id, req.user);

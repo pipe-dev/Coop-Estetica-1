@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { TtlCache } from '../common/utils/ttl-cache';
 import { sanitizeString } from '../common/utils/sanitizer';
 import { CashService } from '../cash/cash.service';
+import { CATEGORY } from '../cash/ledger';
 import { OperationsService } from '../common/operations.service';
 import { Actor } from '../common/actor';
 import { toCOP } from '../common/utils/money';
@@ -267,6 +268,36 @@ export class ProductsService {
     });
     this.invalidateCache();
     return updated;
+  }
+
+  /** Ventas de productos recientes (las últimas 60), con la marca de si ya fueron anuladas. */
+  async listSales() {
+    const rows = await this.prisma.transaction.findMany({
+      where: { category: CATEGORY.productSale, reversalOfId: null },
+      orderBy: { date: 'desc' },
+      take: 60,
+      include: { reversedBy: { select: { id: true } } },
+    });
+    return rows.map((t) => ({
+      id: t.id,
+      date: t.date,
+      description: t.description,
+      amount: t.amount,
+      quantity: t.quantity,
+      productId: t.productId,
+      paymentMethod: t.paymentMethod,
+      createdBy: t.createdBy,
+      voided: Boolean(t.reversedBy),
+    }));
+  }
+
+  /** Anula una venta de producto: contra-asiento en caja y el producto vuelve al inventario. Solo ventas de productos. */
+  async voidSale(id: string, reason: unknown, actor: Actor) {
+    const sale = await this.prisma.transaction.findUnique({ where: { id } });
+    if (!sale || sale.category !== CATEGORY.productSale || sale.reversalOfId) {
+      throw new NotFoundException('Esa venta de producto no existe.');
+    }
+    return this.cash.voidTransaction(id, reason, actor);
   }
 
   async sellProduct(id: string, data: { qty?: number; paymentMethod?: string; clientName?: string; notes?: string }, actor: Actor) {

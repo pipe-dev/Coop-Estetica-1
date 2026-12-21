@@ -55,6 +55,23 @@ export class ConfigNegocioController {
   }
 
   // ----------------------------------------------------
+  // HORARIO DE RESERVAS (dueña y administración de servicios)
+  // ----------------------------------------------------
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
+  @Get('admin/schedule')
+  async getSchedule() {
+    return this.configService.getSchedule();
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
+  @Put('admin/schedule')
+  async updateSchedule(@Body() body: any, @Request() req: any) {
+    return this.configService.updateSchedule(body, req.user);
+  }
+
+  // ----------------------------------------------------
   // PLANES DE MEMBRESÍA VIP
   // ----------------------------------------------------
   @Get('memberships')

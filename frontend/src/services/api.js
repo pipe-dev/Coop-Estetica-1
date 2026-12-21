@@ -358,6 +358,20 @@ export const api = {
     return parseApiJsonOrThrow(res, 'Error al registrar venta de producto')
   },
 
+  // Ventas de productos recientes y su anulación (la dueña y la administración de productos)
+  async getProductSales() {
+    const res = await authFetch(`${API_BASE_URL}/admin/products/sales`)
+    return parseApiJsonOrThrow(res, 'No se pudieron cargar las ventas de productos')
+  },
+
+  async voidProductSale(id, reason) {
+    const res = await authFetch(`${API_BASE_URL}/admin/products/sales/${id}/void`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    })
+    return parseApiJsonOrThrow(res, 'No se pudo anular la venta')
+  },
+
   async deleteProduct(id) {
     const res = await authFetch(`${API_BASE_URL}/admin/products/${id}`, {
       method: 'DELETE',
@@ -397,6 +411,17 @@ export const api = {
       body: JSON.stringify({ ...data, ...(ownerPin ? { ownerPin } : {}) }),
     })
     return parseApiJsonOrThrow(res, 'Error al actualizar especialista')
+  },
+
+  // Horario de reservas (dueña y administración de servicios)
+  async getSchedule() {
+    const res = await authFetch(`${API_BASE_URL}/admin/schedule`)
+    return parseApiJsonOrThrow(res, 'No se pudo cargar el horario')
+  },
+
+  async updateSchedule(data) {
+    const res = await authFetch(`${API_BASE_URL}/admin/schedule`, { method: 'PUT', body: JSON.stringify(data) })
+    return parseApiJsonOrThrow(res, 'No se pudo guardar el horario')
   },
 
   // Ausencias de las especialistas (vacaciones, incapacidad, permisos)

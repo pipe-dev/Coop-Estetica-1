@@ -13,6 +13,7 @@ import {
 } from '../../utils/productCategories'
 import ImageUploader from '../../components/admin/ImageUploader'
 import BulkProductUploaderModal from '../../components/admin/BulkProductUploaderModal'
+import ProductSalesModal from '../../components/admin/ProductSalesModal'
 import ResilientImage from '../../components/ui/ResilientImage'
 import styles from './AdminProductos.module.css'
 import { backdropClose } from '../../utils/backdropClose'
@@ -27,6 +28,7 @@ export default function AdminProductos() {
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
   const [visibleLimit, setVisibleLimit] = useState(24)
+  const [showSalesModal, setShowSalesModal] = useState(false)
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false)
   const [productActive, setProductActive] = useState(true)
 
@@ -295,6 +297,11 @@ export default function AdminProductos() {
           <button className={styles.saleActionBtn} onClick={() => handleOpenSaleModal()}>
             <CreditCard size={16} />
             <span>Registrar Venta</span>
+          </button>
+
+          <button type="button" className={styles.bulkBtn} onClick={() => setShowSalesModal(true)} title="Ver y anular ventas de productos">
+            <ShoppingCart size={16} />
+            <span>Ventas recientes</span>
           </button>
 
           <button type="button" className={styles.bulkBtn} onClick={() => setIsBulkModalOpen(true)}>
@@ -665,6 +672,8 @@ export default function AdminProductos() {
           </div>
         </div>
       )}
+
+      {showSalesModal && <ProductSalesModal onClose={() => setShowSalesModal(false)} />}
 
       <BulkProductUploaderModal
         isOpen={isBulkModalOpen}

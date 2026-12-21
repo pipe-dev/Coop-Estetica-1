@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Clock } from 'lucide-react'
-import { useAdmin } from '../../context/AdminContext'
+import { api } from '../../services/api'
 import styles from '../../pages/admin/AdminConfiguracion.module.css'
 import { notify } from '../../utils/dialogs'
 
@@ -28,7 +28,7 @@ const NOTICES = [
 // Horario con el que la página pública ofrece horas. Lo que se guarda aquí lo usa el servidor al calcular
 // las horas libres y al validar cada reserva.
 export default function ScheduleSettings() {
-  const { businessConfig, updateBusinessConfig } = useAdmin()
+  const [loadError, setLoadError] = useState('')
   const [open, setOpen] = useState('08:00')
   const [close, setClose] = useState('19:00')
   const [step, setStep] = useState(30)
@@ -39,13 +39,20 @@ export default function ScheduleSettings() {
   const [done, setDone] = useState(false)
 
   useEffect(() => {
-    if (!businessConfig || dirty) return
-    setOpen(toClock(businessConfig.openMinute ?? 480))
-    setClose(toClock(businessConfig.closeMinute ?? 1140))
-    setStep(businessConfig.slotStep ?? 30)
-    setNotice(businessConfig.minNoticeMinutes ?? 0)
-    setAdvance(businessConfig.maxAdvanceDays ?? 120)
-  }, [businessConfig, dirty])
+    let live = true
+    api.getSchedule()
+      .then((cfg) => {
+        if (!live || !cfg) return
+        setOpen(toClock(cfg.openMinute))
+        setClose(toClock(cfg.closeMinute))
+        setStep(cfg.slotStep)
+        setNotice(cfg.minNoticeMinutes)
+        setAdvance(cfg.maxAdvanceDays)
+        setLoadError('')
+      })
+      .catch((err) => { if (live) setLoadError(err?.message || 'No se pudo cargar el horario actual.') })
+    return () => { live = false }
+  }, [])
 
   const touch = (setter) => (e) => {
     setDirty(true)
@@ -69,7 +76,7 @@ export default function ScheduleSettings() {
     }
     setSaving(true)
     try {
-      await updateBusinessConfig({
+      await api.updateSchedule({
         openMinute,
         closeMinute,
         slotStep: Number(step),
@@ -130,9 +137,10 @@ export default function ScheduleSettings() {
           <input type="number" min="1" max="730" value={advance} onChange={touch(setAdvance)} required />
         </div>
 
+        {loadError && <div className={styles.errorBanner}><span>{loadError} No guardes hasta que cargue.</span></div>}
         {done && <div className={styles.successBanner}><span>Horario guardado. Ya lo usa la página de reservas.</span></div>}
 
-        <button type="submit" disabled={saving || !dirty} className={styles.saveMainBtn} style={{ marginTop: 12 }}>
+        <button type="submit" disabled={saving || !dirty || Boolean(loadError)} className={styles.saveMainBtn} style={{ marginTop: 12 }}>
           {saving ? 'Guardando…' : 'Guardar horario'}
         </button>
       </div>

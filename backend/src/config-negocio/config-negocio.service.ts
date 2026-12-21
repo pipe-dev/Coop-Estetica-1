@@ -250,6 +250,32 @@ export class ConfigNegocioService {
     );
   }
 
+  // ----------------------------------------------------
+  // HORARIO DE RESERVAS (dueña y administración de servicios)
+  // ----------------------------------------------------
+  async getSchedule() {
+    return loadSchedule(this.prisma);
+  }
+
+  async updateSchedule(data: any, actor: Actor) {
+    const current = await loadSchedule(this.prisma);
+    const next = validateSchedule(data || {}, current);
+    const changed = (Object.keys(next) as Array<keyof typeof next>).filter((k) => next[k] !== current[k]);
+    if (changed.length === 0) return next;
+    await this.ops.run(actor, 'config.horario', async (tx) => {
+      await tx.businessConfig.upsert({ where: { id: 'singleton' }, update: next, create: { id: 'singleton', ...next } });
+      await this.ops.audit(
+        tx,
+        actor,
+        'HORARIO_RESERVAS_CAMBIADO',
+        `Cambió el horario de reservas: ${changed.map((k) => `${k} ${current[k]} → ${next[k]}`).join('; ')}`,
+        { antes: current, ahora: next },
+      );
+    });
+    this.invalidateCache();
+    return next;
+  }
+
   /** Cuántas citas (sin cancelar) ya hay en un rango de fechas: se avisa para que se muevan o se anulen. */
   private countBookings(from: string, to: string) {
     return this.prisma.appointment.count({

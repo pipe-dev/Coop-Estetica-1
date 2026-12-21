@@ -111,7 +111,7 @@ export default function AdminLayout({ adminTabs = [] }) {
         navigate('/admin/agenda', { replace: true })
       }
     } else if (currentUserRole === 'ADMIN_SERVICIOS') {
-      const allowedServicios = ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/usuarios', '/admin/notificaciones']
+      const allowedServicios = ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/usuarios', '/admin/notificaciones', '/admin/configuracion']
       if (!allowedServicios.includes(location.pathname)) {
         navigate('/admin/agenda', { replace: true })
       }
@@ -121,7 +121,7 @@ export default function AdminLayout({ adminTabs = [] }) {
         navigate('/admin/productos', { replace: true })
       }
     } else if (currentUserRole === 'ADMIN') {
-      if (location.pathname === '/admin/configuracion' || location.pathname === '/admin/telemetria' || location.pathname === '/admin/usuarios') {
+      if (location.pathname === '/admin/telemetria' || location.pathname === '/admin/usuarios') {
         navigate('/admin', { replace: true })
       }
     }
@@ -156,13 +156,13 @@ export default function AdminLayout({ adminTabs = [] }) {
       return item.path === '/admin/agenda' || item.path === '/admin/historial'
     }
     if (currentUserRole === 'ADMIN_SERVICIOS') {
-      return ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/usuarios', '/admin/notificaciones'].includes(item.path)
+      return ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/usuarios', '/admin/notificaciones', '/admin/configuracion'].includes(item.path)
     }
     if (currentUserRole === 'ADMIN_PRODUCTOS') {
       return ['/admin/productos', '/admin/notificaciones'].includes(item.path)
     }
     if (currentUserRole === 'ADMIN') {
-      return item.path !== '/admin/configuracion' && item.path !== '/admin/telemetria' && item.path !== '/admin/usuarios'
+      return item.path !== '/admin/telemetria' && item.path !== '/admin/usuarios'
     }
     return true // OWNER
   })

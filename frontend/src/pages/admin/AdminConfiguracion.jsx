@@ -55,7 +55,9 @@ export default function AdminConfiguracion() {
     deleteClosedDate
   } = useAdmin()
 
-  const [activeTab, setActiveTab] = useState('general') // 'general' | 'membresias' | 'cierres'
+  // La dueña ve todo. La administración de servicios solo horario, cierres y membresías (sin PIN ni datos del negocio).
+  const isOwner = currentUserRole === 'OWNER'
+  const [activeTab, setActiveTab] = useState(currentUserRole === 'OWNER' ? 'general' : 'horario') // 'general' | 'membresias' | 'cierres' | 'horario'
 
   // General Form State
   const [businessName, setBusinessName] = useState(businessConfig?.businessName || '')
@@ -434,14 +436,16 @@ export default function AdminConfiguracion() {
 
       {/* TOP NAVIGATION TABS */}
       <div className={styles.configTabs}>
-        <button
-          type="button"
-          className={`${styles.tabBtn} ${activeTab === 'general' ? styles.tabActive : ''}`}
-          onClick={() => setActiveTab('general')}
-        >
-          <Settings size={16} />
-          <span>General & Redes</span>
-        </button>
+        {isOwner && (
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === 'general' ? styles.tabActive : ''}`}
+            onClick={() => setActiveTab('general')}
+          >
+            <Settings size={16} />
+            <span>General & Redes</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -475,7 +479,7 @@ export default function AdminConfiguracion() {
       {/* ─────────────────────────────────────────────────────────────
           TAB 1: GENERAL & REDES & PIN
          ───────────────────────────────────────────────────────────── */}
-      {activeTab === 'general' && (
+      {isOwner && activeTab === 'general' && (
         <form onSubmit={handleSaveConfig} className={styles.configGrid}>
           {/* CARD 1: INFORMACIÓN GENERAL & CONTACTO */}
           <div className={styles.card}>
