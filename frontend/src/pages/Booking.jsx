@@ -280,6 +280,12 @@ function Booking() {
       return
     }
 
+    // El correo es opcional, pero si lo escribe debe estar completo (si no, el servidor lo descartaría en silencio)
+    if (clientEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail.trim())) {
+      setBookingError('Revisa tu correo: debe quedar completo (por ejemplo nombre@gmail.com), o déjalo vacío.')
+      return
+    }
+
     setIsSubmitting(true)
 
     const combinedServiceName = selectedServices.map(s => s.name).join(' + ')

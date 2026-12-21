@@ -221,22 +221,21 @@ export default function AdminAgenda() {
     setEditStatus(app.status)
   }
 
+  // Cobrada o anulada: solo se corrigen nombre y teléfono (el servidor rechaza lo demás).
+  const editLocked = !!editingAppointment && (editingAppointment.status === 'Pagada' || editingAppointment.status === 'Cancelada' || !!editingAppointment.paidAt)
+
   const handleEditSubmit = async (e) => {
     e.preventDefault()
     if (!editingAppointment) return
-
-    const isPaid = editingAppointment.status === 'Pagada'
-    const sObj = servicesList.find(s => s.id === editServiceId)
-    const mObj = teamMembers.find(m => m.id === editSpecialistId)
 
     try {
       // El precio, la comisión y el estado los define el servidor: aquí solo se corrigen datos de la cita.
       await updateAppointment(editingAppointment.id, {
         clientName: editClientName,
         clientPhone: editClientPhone,
-        ...(isPaid ? {} : { serviceId: editServiceId, specialistId: editSpecialistId, date: editDate, time: editTime }),
+        ...(editLocked ? {} : { serviceId: editServiceId, specialistId: editSpecialistId, date: editDate, time: editTime }),
       })
-      if (!isPaid && editStatus !== editingAppointment.status && ['Reservada', 'En Atención'].includes(editStatus)) {
+      if (!editLocked && editStatus !== editingAppointment.status && ['Reservada', 'En Atención'].includes(editStatus)) {
         await updateAppointmentStatus(editingAppointment.id, editStatus)
       }
       setEditingAppointment(null)
@@ -995,6 +994,14 @@ export default function AdminAgenda() {
         <div className={styles.modalOverlay} {...backdropClose(() => setEditingAppointment(null))}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <h3>✏️ Editar Cita</h3>
+            {/* Cobrada o anulada: el servidor solo deja corregir nombre y teléfono. Se bloquea lo demás para no ignorar cambios en silencio. */}
+            {editLocked && (
+              <p style={{ color: '#E8C66A', fontSize: '0.82rem', margin: '0 0 10px', lineHeight: 1.4 }}>
+                {editingAppointment.status === 'Pagada'
+                  ? 'Esta cita ya está cobrada: solo se pueden corregir el nombre y el teléfono. Si hubo un error, anúlala con el PIN Maestro y agenda una nueva.'
+                  : 'Esta cita está anulada: solo se pueden corregir el nombre y el teléfono. Para cambiar fecha u hora, primero usa "Reactivar Cita".'}
+              </p>
+            )}
             
             <form onSubmit={handleEditSubmit} className={styles.modalForm}>
               <div className={styles.formGroup}>
@@ -1022,6 +1029,7 @@ export default function AdminAgenda() {
                   value={editServiceId}
                   onChange={e => setEditServiceId(e.target.value)}
                   required
+                  disabled={editLocked}
                 >
                   {servicesList.map(s => (
                     <option key={s.id} value={s.id}>{s.name} (${s.price.toLocaleString()})</option>
@@ -1035,6 +1043,7 @@ export default function AdminAgenda() {
                   value={editSpecialistId}
                   onChange={e => setEditSpecialistId(e.target.value)}
                   required
+                  disabled={editLocked}
                 >
                   {teamMembers.filter(m => m.active !== false).map(m => (
                     <option key={m.id} value={m.id}>{m.name}</option>
@@ -1050,6 +1059,7 @@ export default function AdminAgenda() {
                     value={editDate}
                     onChange={e => setEditDate(e.target.value)}
                     required
+                    disabled={editLocked}
                   />
                 </div>
 
@@ -1059,20 +1069,27 @@ export default function AdminAgenda() {
                   onChange={setEditTime}
                   placement="up"
                   align="right"
+                  disabled={editLocked}
                 />
               </div>
 
               <div className={styles.formGroup}>
                 <label>Estado de la Cita</label>
+                {/* Aquí solo se pasa entre Reservada y En Atención. Cobrar y anular tienen su propio botón (con caja y PIN). */}
                 <select
                   value={editStatus}
                   onChange={e => setEditStatus(e.target.value)}
+                  disabled={editLocked}
                 >
                   <option value="Reservada">Reservada</option>
                   <option value="En Atención">En Atención</option>
-                  <option value="Pagada">Pagada</option>
-                  <option value="Cancelada">Cancelada</option>
+                  {editLocked && <option value={editingAppointment.status} disabled>{editingAppointment.status}</option>}
                 </select>
+                {!editLocked && (
+                  <span style={{ display: 'block', color: '#A0A0A0', fontSize: '0.75rem', marginTop: 4 }}>
+                    Para cobrar o anular usa los botones de la tarjeta de la cita.
+                  </span>
+                )}
               </div>
 
               <div className={styles.modalBtnGroup}>

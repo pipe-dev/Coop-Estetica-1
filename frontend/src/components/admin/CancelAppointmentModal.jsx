@@ -36,7 +36,8 @@ export default function CancelAppointmentModal({ appointment, onClose }) {
     try {
       await cancelAppointment(appointment.id, {
         reason,
-        details: details.trim(),
+        // El servidor registra a nombre de quien inició sesión; el responsable elegido se guarda dentro del detalle.
+        details: [responsibleName ? `Responsable: ${responsibleName}` : '', details.trim()].filter(Boolean).join(' · '),
         responsibleName,
         ...(ownerPin.trim() ? { ownerPin: ownerPin.trim() } : {}),
       })

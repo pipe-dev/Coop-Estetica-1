@@ -818,8 +818,9 @@ export const api = {
 
   // Nómina pendiente de todas las especialistas con movimiento: { until, specialists: [...] }
   async getPendingPayroll(periodEnd) {
-    const qs = periodEnd ? `?periodEnd=${encodeURIComponent(periodEnd)}` : ''
-    const res = await authFetch(`/cash/payroll/pending${qs}`)
+    // El servidor recibe la fecha de corte como "until" (YYYY-MM-DD); sin ella cuenta hasta este instante.
+    const qs = periodEnd ? `?until=${encodeURIComponent(periodEnd)}` : ''
+    const res = await authFetch(`${API_BASE_URL}/cash/payroll/pending${qs}`)
     return parseApiJsonOrThrow(res, 'No se pudo calcular la nómina')
   },
 

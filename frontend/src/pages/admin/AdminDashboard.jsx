@@ -224,7 +224,7 @@ export default function AdminDashboard() {
     }
   }
 
-  const handleConfirmSale = async ({ appointmentId, totalPrice, paymentMethod, notes, commissionRate, commissionAmount, supplyCost, aestheticAmount }) => {
+  const handleConfirmSale = async ({ appointmentId, totalPrice, paymentMethod, notes, commissionRate, commissionAmount, supplyCost, aestheticAmount, ownerPin }) => {
     await payAppointment(appointmentId, {
       paymentMethod,
       totalPrice,
@@ -233,6 +233,8 @@ export default function AdminDashboard() {
       commissionAmount,
       supplyCost: supplyCost || 0,
       aestheticAmount: aestheticAmount !== undefined ? aestheticAmount : (totalPrice - commissionAmount),
+      // Si se cambió la comisión al cobrar, el servidor exige el PIN Maestro (igual que desde la Agenda)
+      ...(ownerPin ? { ownerPin } : {}),
     })
   }
 

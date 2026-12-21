@@ -687,6 +687,9 @@ export default function AdminAiCopilot() {
   // ----------------------------------------------------
   // EJECUTOR DE ACCIONES EN LA BASE DE DATOS / ESTADO
   // ----------------------------------------------------
+  // Las acciones van al servidor: si alguna falla se avisa (antes se mostraba como hecha aunque no se guardara).
+  const safely = (promise, what) => Promise.resolve(promise).catch(err => notify(`No se pudo ${what}: ${err?.message || 'error de conexión'}`))
+
   const executeAction = (actionObj) => {
     if (!actionObj) return
     const { action, data } = actionObj
@@ -694,14 +697,14 @@ export default function AdminAiCopilot() {
     // 1. PILAR 2: CONTROL FINANCIERO (Ingresos y Egresos)
     if (action === 'CREATE_TRANSACTION' && data) {
       if (!data.id) {
-        addTransaction({
+        safely(addTransaction({
           type: data.type || 'Egreso',
           amount: parseFloat(data.amount) || 0,
           description: data.description || 'Movimiento de caja',
           category: data.category || (data.type === 'Ingreso' ? 'Servicios' : 'Insumos'),
           paymentMethod: data.paymentMethod || 'Efectivo',
-          date: data.date || new Date().toISOString().split('T')[0]
-        })
+          date: data.date || getLocalDateString()
+        }), 'registrar el movimiento de caja')
       }
       setLastActionExecuted({
         type: `Transacción (${data.type || 'Movimiento'})`,
@@ -712,14 +715,14 @@ export default function AdminAiCopilot() {
     // 2. PILAR 3: GESTIÓN DE EQUIPO (Especialistas)
     if (action === 'CREATE_SPECIALIST' && data) {
       if (!data.id) {
-        addTeamMember({
+        safely(addTeamMember({
           name: data.name,
           role: data.role || 'Especialista',
           commissionRate: parseFloat(data.commissionRate) || 45,
           phone: data.phone || '',
           experience: data.experience || '3 años',
           bio: data.bio || ''
-        })
+        }), 'registrar a la especialista')
       }
       setLastActionExecuted({
         type: 'Especialista Registrada',
@@ -733,12 +736,12 @@ export default function AdminAiCopilot() {
         const catName = (data.categoryName || '').toLowerCase()
         const targetCat = serviceCategories.find(c => c.name.toLowerCase().includes(catName)) || serviceCategories[0]
         const catId = targetCat?.id || (serviceCategories[0]?.id || 'cat-general')
-        addService(catId, {
+        safely(addService(catId, {
           name: data.name,
           price: parseFloat(data.price) || 50000,
           duration: parseInt(data.duration, 10) || 60,
           description: data.description || ''
-        })
+        }), 'crear el servicio')
       }
       setLastActionExecuted({
         type: 'Servicio Creado',
@@ -749,12 +752,12 @@ export default function AdminAiCopilot() {
     // 4. PILAR 4: CRM Y FIDELIZACIÓN (Clientas)
     if (action === 'CREATE_CLIENT' && data) {
       if (!data.id) {
-        addClient({
+        safely(addClient({
           name: data.name,
           phone: data.phone,
           email: data.email || '',
           notes: data.notes || ''
-        })
+        }), 'registrar a la clienta')
       }
       setLastActionExecuted({
         type: 'Clienta Registrada',
@@ -765,10 +768,10 @@ export default function AdminAiCopilot() {
     // 5. PILAR 1: CANCELACIÓN DE CITA (El backend ya ejecutó la cancelación si data.id existe; evitar doble llamada)
     if (action === 'CANCEL_APPOINTMENT' && data) {
       if (!data.id && data.appointmentId) {
-        cancelAppointment(data.appointmentId, {
+        safely(cancelAppointment(data.appointmentId, {
           reason: data.cancelReason || data.reason || 'Cancelada por Catheryne AI',
           responsibleName: 'Catheryne AI'
-        })
+        }), 'cancelar la cita')
       }
       setLastActionExecuted({
         type: 'Cita Cancelada',
@@ -843,7 +846,7 @@ export default function AdminAiCopilot() {
           status: 'Reservada'
         }
 
-        addAppointment(newAppointment)
+        safely(addAppointment(newAppointment), 'agendar la cita')
         setLastActionExecuted({
           type: 'Cita Agendada',
           details: `${newAppointment.clientName} - ${newAppointment.serviceName} (${newAppointment.date} a las ${newAppointment.time}) con ${newAppointment.specialistName}`
@@ -854,13 +857,13 @@ export default function AdminAiCopilot() {
     // 7. INVENTARIO & BOUTIQUE
     if (action === 'CREATE_PRODUCT' && data) {
       if (!data.id) {
-        addProduct({
+        safely(addProduct({
           name: data.name,
           price: parseFloat(data.price) || 50000,
           stock: parseInt(data.stock, 10) || 10,
           category: data.category || 'facial',
           brand: 'Catheryne Ríos Luxury'
-        })
+        }), 'crear el producto')
       }
       setLastActionExecuted({
         type: 'Producto Creado',
@@ -871,11 +874,11 @@ export default function AdminAiCopilot() {
     // 8. CIERRES & FESTIVOS
     if (action === 'BLOCK_DATE' && data) {
       if (!data.id) {
-        addClosedDate({
+        safely(addClosedDate({
           date: data.date,
           reason: data.reason || 'Cierre Administrativo',
           type: data.type || 'Festivo'
-        })
+        }), 'bloquear la fecha')
       }
       setLastActionExecuted({
         type: 'Fecha Bloqueada',

@@ -151,7 +151,7 @@ export default function TeamMemberModal({ member, onClose }) {
             </div>
             <div className={styles.formGroup}>
               <label>Correo (le llegan los avisos de citas)</label>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={100} />
+              <input type="email" pattern="[^\s@]+@[^\s@]+\.[^\s@]+" title="Escribe el correo completo, por ejemplo ana@gmail.com" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={100} />
             </div>
           </div>
 

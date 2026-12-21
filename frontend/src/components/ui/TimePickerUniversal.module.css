@@ -108,7 +108,7 @@
 
 .selectorRow {
   display: grid;
-  grid-template-columns: 2.2fr 1fr 1fr;
+  grid-template-columns: 2fr 1.4fr 1fr;
   gap: 8px;
 }
 
@@ -134,8 +134,9 @@
 }
 
 .minGrid {
-  display: flex;
-  flex-direction: column;
+  /* 12 opciones (cada 5 min) en 2 columnas para que el selector no crezca hacia arriba */
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
   gap: 3px;
 }
 

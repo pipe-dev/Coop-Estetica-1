@@ -42,6 +42,21 @@ const navItems = [
   { path: '/admin/telemetria', label: 'Telemetría', fullLabel: 'Telemetría & Logs', icon: Terminal, ownerOnly: true }
 ]
 
+// Pantallas permitidas por rol. Esta misma regla decide el menú, la redirección y qué pantallas se montan,
+// así una pantalla prohibida nunca llega a abrirse (ni a pedir datos) aunque se escriba su dirección a mano.
+const ROLE_PATHS = {
+  SPECIALIST: ['/admin/agenda', '/admin/historial'],
+  ADMIN_SERVICIOS: ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/usuarios', '/admin/notificaciones', '/admin/configuracion'],
+  ADMIN_PRODUCTOS: ['/admin/productos', '/admin/notificaciones'],
+}
+const ROLE_HOME = { SPECIALIST: '/admin/agenda', ADMIN_SERVICIOS: '/admin/agenda', ADMIN_PRODUCTOS: '/admin/productos', ADMIN: '/admin' }
+const ADMIN_BLOCKED_PATHS = ['/admin/telemetria', '/admin/usuarios']
+const isPathAllowedForRole = (role, pathname) => {
+  if (ROLE_PATHS[role]) return ROLE_PATHS[role].includes(pathname)
+  if (role === 'ADMIN') return !ADMIN_BLOCKED_PATHS.includes(pathname)
+  return true // OWNER
+}
+
 const getTitleForRoute = (pathname) => {
   if (pathname === '/admin/agenda') return 'Agenda & Calendario'
   if (pathname === '/admin/caja') return 'Flujo de Caja & Finanzas'
@@ -105,27 +120,10 @@ export default function AdminLayout({ adminTabs = [] }) {
   }, [activeTabPath])
 
   // Guardia de ruta estricta por rol (Anti-intrusión)
+  const pathAllowed = isPathAllowedForRole(currentUserRole, location.pathname)
   useEffect(() => {
-    if (currentUserRole === 'SPECIALIST') {
-      if (location.pathname !== '/admin/agenda' && location.pathname !== '/admin/historial') {
-        navigate('/admin/agenda', { replace: true })
-      }
-    } else if (currentUserRole === 'ADMIN_SERVICIOS') {
-      const allowedServicios = ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/usuarios', '/admin/notificaciones', '/admin/configuracion']
-      if (!allowedServicios.includes(location.pathname)) {
-        navigate('/admin/agenda', { replace: true })
-      }
-    } else if (currentUserRole === 'ADMIN_PRODUCTOS') {
-      const allowedProductos = ['/admin/productos', '/admin/notificaciones']
-      if (!allowedProductos.includes(location.pathname)) {
-        navigate('/admin/productos', { replace: true })
-      }
-    } else if (currentUserRole === 'ADMIN') {
-      if (location.pathname === '/admin/telemetria' || location.pathname === '/admin/usuarios') {
-        navigate('/admin', { replace: true })
-      }
-    }
-  }, [currentUserRole, location.pathname, navigate])
+    if (!pathAllowed) navigate(ROLE_HOME[currentUserRole] || '/admin', { replace: true })
+  }, [pathAllowed, currentUserRole, location.pathname, navigate])
 
   const handleLogout = () => {
     try {
@@ -151,21 +149,7 @@ export default function AdminLayout({ adminTabs = [] }) {
   }
 
   // Filtrado estricto de navegación según el rol autenticado
-  const visibleNavItems = navItems.filter(item => {
-    if (currentUserRole === 'SPECIALIST') {
-      return item.path === '/admin/agenda' || item.path === '/admin/historial'
-    }
-    if (currentUserRole === 'ADMIN_SERVICIOS') {
-      return ['/admin', '/admin/agenda', '/admin/caja', '/admin/historial', '/admin/clientes', '/admin/equipo', '/admin/servicios', '/admin/usuarios', '/admin/notificaciones', '/admin/configuracion'].includes(item.path)
-    }
-    if (currentUserRole === 'ADMIN_PRODUCTOS') {
-      return ['/admin/productos', '/admin/notificaciones'].includes(item.path)
-    }
-    if (currentUserRole === 'ADMIN') {
-      return item.path !== '/admin/telemetria' && item.path !== '/admin/usuarios'
-    }
-    return true // OWNER
-  })
+  const visibleNavItems = navItems.filter(item => isPathAllowedForRole(currentUserRole, item.path))
 
   // Rutas primarias y secundarias para móvil según rol
   const primaryMobilePaths = React.useMemo(() => {
@@ -319,7 +303,7 @@ export default function AdminLayout({ adminTabs = [] }) {
           )}
           {adminTabs.length > 0 ? (
             adminTabs
-              .filter(tab => visitedPaths.includes(tab.path))
+              .filter(tab => visitedPaths.includes(tab.path) && isPathAllowedForRole(currentUserRole, tab.path))
               .map(tab => {
                 const TabComponent = tab.component
                 const isActive = tab.path === activeTabPath
@@ -336,7 +320,7 @@ export default function AdminLayout({ adminTabs = [] }) {
                 )
               })
           ) : (
-            <Outlet />
+            pathAllowed ? <Outlet /> : null
           )}
         </main>
       </div>

@@ -350,6 +350,8 @@ export default function AdminClientes() {
                 <label>Correo Electrónico (Opcional)</label>
                 <input
                   type="email"
+                  pattern="[^\s@]+@[^\s@]+\.[^\s@]+"
+                  title="Escribe el correo completo, por ejemplo anamaria@gmail.com"
                   placeholder="Ej. anamaria@email.com"
                   value={email}
                   onChange={e => setEmail(e.target.value)}

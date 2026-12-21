@@ -35,6 +35,24 @@ import styles from './AdminCaja.module.css'
 import { backdropClose } from '../../utils/backdropClose'
 import { notify, promptDialog } from '../../utils/dialogs'
 
+// Cómo se resuelve una diferencia del arqueo. Los valores y para qué caso sirve cada uno son los del servidor
+// (cash.service.ts RESOLUTIONS): una opción de faltante no se puede usar con un sobrante y al revés.
+const RESOLUTION_OPTIONS = [
+  { value: 'Reposición Responsable', only: 'faltante', label: 'La responsable repuso el faltante en efectivo (ya está en la caja)' },
+  { value: 'Descuento de Nómina', only: 'faltante', worker: true, label: 'Se descuenta de la próxima nómina de la responsable' },
+  { value: 'Asumido por la Estética (Pérdida)', only: 'faltante', label: 'La estética asume la pérdida' },
+  { value: 'Gasto Menor No Anotado', only: 'faltante', label: 'Fue un gasto pequeño que no se anotó' },
+  { value: 'Ajuste de Sobrante', only: 'sobrante', label: 'El sobrante queda a favor de la caja' },
+  { value: 'Pago Olvidado', only: 'sobrante', label: 'Es el pago de una cita que se cobrará en la Agenda (no se anota aquí)' },
+  { value: 'Error de Facturación / Digitador', label: 'Error al digitar o vuelto mal entregado' },
+]
+// Opciones válidas para una diferencia (negativa = faltante). "Descontar de nómina" solo si la responsable es del equipo.
+const resolutionOptionsFor = (difference, responsibleIsWorker) => {
+  const kind = difference < 0 ? 'faltante' : 'sobrante'
+  return RESOLUTION_OPTIONS.filter(o => (!o.only || o.only === kind) && (!o.worker || responsibleIsWorker))
+}
+const resolutionLabel = (value) => RESOLUTION_OPTIONS.find(o => o.value === value)?.label || value
+
 export default function AdminCaja() {
   const [selectedAnalyticsCard, setSelectedAnalyticsCard] = useState(null)
   const [activeFinancialTab, setActiveFinancialTab] = useState('turno') // 'turno' | 'planilla' | 'mensual' | 'categorias'
@@ -72,15 +90,23 @@ export default function AdminCaja() {
   const [closeStep, setCloseStep] = useState('blind_count') // 'blind_count' | 'audit_reveal'
   const [actualCashInput, setActualCashInput] = useState('')
   const [closeNotes, setCloseNotes] = useState('')
-  const [closeResolutionType, setCloseResolutionType] = useState('Reposición Responsable')
+  const [closeResolutionType, setCloseResolutionType] = useState('')
   const [closeResolutionReason, setCloseResolutionReason] = useState('')
-  const [closeAuthorizedBy, setCloseAuthorizedBy] = useState('Catheryne Ríos (Administradora)')
+  const [closeAuthorizedBy, setCloseAuthorizedBy] = useState('')
+  const [isClosing, setIsClosing] = useState(false)
 
   // Reconciliation modal states
   const [reconcilingSession, setReconcilingSession] = useState(null)
-  const [resolutionType, setResolutionType] = useState('Reposición Responsable')
+  const [resolutionType, setResolutionType] = useState('')
   const [resolutionReason, setResolutionReason] = useState('')
-  const [resolvedBy, setResolvedBy] = useState(teamMembers[0]?.name || 'Administración')
+  const [resolvedBy, setResolvedBy] = useState('')
+  const isWorker = (id) => teamMembers.some(m => m.id === id)
+  const openReconcile = (session) => {
+    setResolutionType('') // se elige a conciencia, nunca viene marcada
+    setResolutionReason('')
+    setResolvedBy('')
+    setReconcilingSession(session)
+  }
 
   // Date helpers en hora local (Colombia)
   const now = new Date()
@@ -204,7 +230,8 @@ export default function AdminCaja() {
     setActualCashInput('')
     setCloseNotes('')
     setCloseResolutionReason('')
-    setCloseResolutionType('Reposición Responsable')
+    setCloseResolutionType('')
+    setCloseAuthorizedBy('')
     setShowCloseModal(true)
   }
 
@@ -215,49 +242,96 @@ export default function AdminCaja() {
       notify('Por favor ingresa el valor de efectivo físico contado en caja.')
       return
     }
+    // Cómo se resuelve una diferencia es una decisión contable: no viene elegida, la persona la escoge.
+    setCloseResolutionType('')
     setCloseStep('audit_reveal')
   }
 
   const handleFinalizeAuditedClose = async (e) => {
     e.preventDefault()
+    if (isClosing) return
     const parsedActual = parseCOPInput(actualCashInput) || 0
-    const diff = parsedActual - expectedCashInBox
 
+    // 1. Cerrar. Si esto falla, el turno sigue abierto y se puede reintentar.
+    setIsClosing(true)
+    let closedSession
     try {
-      const closedSession = await closeCashSession({
+      closedSession = await closeCashSession({
         actualCash: parsedActual,
         notes: closeNotes
       })
+    } catch (err) {
+      notify(err?.message || 'No se pudo cerrar el turno de caja. Revisa tu conexión e intenta de nuevo.')
+      setIsClosing(false)
+      return
+    }
 
-      // El esperado y la diferencia oficiales vienen del servidor (cierre de caja).
-      const serverExpected = Number(closedSession?.expectedCash || 0)
-      const serverDiff = Number(closedSession?.difference || 0)
-
-      if (serverDiff !== 0) {
-        if (currentUserRole === 'OWNER') {
-          await reconcileCashSession({
-            sessionId: closedSession?.id || activeCashSession.id,
-            resolutionType: closeResolutionType,
-            amount: Math.abs(serverDiff),
-            reason: closeResolutionReason || (serverDiff < 0 ? `Faltante de turno: -$${Math.abs(serverDiff).toLocaleString()} COP` : `Sobrante de turno: +$${serverDiff.toLocaleString()} COP`),
-            resolvedBy: closeAuthorizedBy || 'Catheryne Ríos (Propietaria)'
-          })
-          notify('¡Cierre y Auditoría finalizados! Se ha registrado el descuadre de forma inmutable en el Historial.')
-        } else {
-          notify(`Caja cerrada con diferencia de ${serverDiff < 0 ? '-' : '+'}$${Math.abs(serverDiff).toLocaleString()} COP. Queda en estado "Pendiente Reconciliación" para revisión de la Propietaria.`)
-        }
-      } else {
-        notify('🎉 ¡Caja Cerrada con éxito! Cuadre perfecto sin diferencias.')
-      }
-
+    // 2. La caja YA quedó cerrada: desde aquí nunca se vuelve a intentar cerrar.
+    const finish = () => {
       setShowCloseModal(false)
       setCloseStep('blind_count')
       setActualCashInput('')
       setCloseNotes('')
       setCloseResolutionReason('')
-    } catch (err) {
-      notify(err?.message || 'Error al cerrar o reconciliar el turno de caja.')
+      setCloseAuthorizedBy('')
+      setIsClosing(false)
     }
+    // El esperado y la diferencia oficiales vienen del servidor (cierre de caja).
+    const serverDiff = Number(closedSession?.difference || 0)
+    // La diferencia que la persona veía en pantalla al contar. Si no coincide con la del servidor es porque
+    // alguien registró un movimiento mientras tanto: entonces no se resuelve a ciegas.
+    const shownDiff = parsedActual - expectedCashInBox
+    const sessionId = closedSession?.id || activeCashSession?.id
+    const diffText = `${serverDiff < 0 ? 'faltante de -' : 'sobrante de +'}$${Math.abs(serverDiff).toLocaleString()} COP`
+    const authorized = closeAuthorizedBy.trim() ? ` (autorizó: ${closeAuthorizedBy.trim()})` : ''
+    const reasonText = (closeResolutionReason.trim() || (serverDiff < 0 ? 'Faltante de turno' : 'Sobrante de turno')) + authorized
+    const changedMeanwhile = serverDiff !== shownDiff ? ' (distinto de lo que se veía en pantalla: se registró un movimiento mientras contabas)' : ''
+
+    if (serverDiff === 0) {
+      notify('🎉 ¡Caja Cerrada con éxito! Cuadre perfecto sin diferencias.')
+      finish()
+      return
+    }
+
+    if (currentUserRole === 'OWNER') {
+      // La dueña resuelve en el mismo paso, solo si el servidor confirma la misma diferencia que ella vio y la
+      // solución elegida sirve para esa diferencia. Si no, la caja queda cerrada y pendiente de reconciliar.
+      const valid = !changedMeanwhile && resolutionOptionsFor(serverDiff, isWorker(closedSession?.responsibleId || activeCashSession?.responsibleId)).some(o => o.value === closeResolutionType)
+      if (!valid) {
+        notify(`La caja quedó cerrada con ${diffText}${changedMeanwhile}. Resuélvela con "Reconciliar Caja" en la tabla de turnos.`)
+        finish()
+        return
+      }
+      try {
+        await reconcileCashSession({
+          sessionId,
+          resolutionType: closeResolutionType,
+          amount: Math.abs(serverDiff),
+          reason: reasonText,
+        })
+        notify('¡Cierre y Auditoría finalizados! Se ha registrado el descuadre de forma inmutable en el Historial.')
+      } catch (err) {
+        notify(`La caja quedó cerrada con ${diffText}, pero la diferencia no se pudo resolver: ${err?.message || 'error de conexión'}. Resuélvela con "Reconciliar Caja" en la tabla de turnos.`)
+      }
+      finish()
+      return
+    }
+
+    // Otra persona cerró: su explicación queda guardada para que la dueña la vea al reconciliar.
+    if (!closeResolutionType || !closeResolutionReason.trim()) {
+      // No vio ninguna diferencia en pantalla (apareció al cerrar), así que no hay explicación que guardar.
+      notify(`La caja quedó cerrada con ${diffText}${changedMeanwhile}. Queda "Pendiente Reconciliar" para que la revise la Propietaria.`)
+      finish()
+      return
+    }
+    try {
+      await api.explainCashDifference(sessionId, `${resolutionLabel(closeResolutionType)}: ${reasonText}`)
+      await refreshData()
+      notify(`Caja cerrada con ${diffText}. Tu explicación quedó guardada y la diferencia queda "Pendiente Reconciliar" para que la revise la Propietaria.`)
+    } catch (err) {
+      notify(`Caja cerrada con ${diffText}. No se pudo guardar tu explicación (${err?.message || 'error de conexión'}): avísale a la Propietaria.`)
+    }
+    finish()
   }
 
   const handleVoidTx = async (t) => {
@@ -277,12 +351,12 @@ El movimiento no se borra: se registra el contrario. ¿Por qué?`)
     if (!reconcilingSession) return
 
     try {
+      const authorized = resolvedBy.trim() ? ` (autorizó: ${resolvedBy.trim()})` : ''
       await reconcileCashSession({
         sessionId: reconcilingSession.id,
         resolutionType,
         amount: Math.abs(reconcilingSession.difference || 0),
-        reason: resolutionReason || `Saneamiento de descuadre de $${Math.abs(reconcilingSession.difference || 0)} COP`,
-        resolvedBy
+        reason: (resolutionReason.trim() || `Saneamiento de descuadre de $${Math.abs(reconcilingSession.difference || 0).toLocaleString()} COP`) + authorized,
       })
 
       setReconcilingSession(null)
@@ -661,7 +735,7 @@ El movimiento no se borra: se registra el contrario. ¿Por qué?`)
                   <td>
                     {session.status === 'Cerrada' && session.difference !== 0 && !session.isReconciled ? (
                       currentUserRole === 'OWNER' ? (
-                        <button className={styles.reconcileActionBtn} onClick={() => setReconcilingSession(session)}>
+                        <button className={styles.reconcileActionBtn} onClick={() => openReconcile(session)}>
                           <Scale size={14} />
                           <span>Reconciliar Caja</span>
                         </button>
@@ -858,7 +932,7 @@ El movimiento no se borra: se registra el contrario. ¿Por qué?`)
                     <div className={styles.diffHeroAmount}>
                       +${currentDiscrepancy.toLocaleString()} COP
                     </div>
-                    <span style={{ fontSize: '0.78rem' }}>Se registrará el sobrante a favor de la caja de la estética.</span>
+                    <span style={{ fontSize: '0.78rem' }}>Por seguridad, es obligatorio explicar este sobrante y elegir cómo se resuelve.</span>
                   </div>
                 )}
 
@@ -869,11 +943,16 @@ El movimiento no se borra: se registra el contrario. ¿Por qué?`)
                       <div className={styles.formGroup}>
                         <label>Solución / Método de Saneamiento del Descuadre *</label>
                         <select value={closeResolutionType} onChange={e => setCloseResolutionType(e.target.value)} required>
-                          <option value="Reposición Responsable">Reposición Directa por Trabajadora (Descuento de Nómina o Entrega)</option>
-                          <option value="Asumido por la Estética (Pérdida)">Asumido por la Estética como Pérdida Operativa</option>
-                          <option value="Error de Facturación / Digitador">Ajuste por Error de Facturación o Vuelto Mal Entregado</option>
-                          <option value="Ajuste de Sobrante">Registro de Sobrante Operativo en Caja</option>
+                          <option value="" disabled>Elige qué pasó con la diferencia…</option>
+                          {resolutionOptionsFor(currentDiscrepancy, isWorker(activeCashSession?.responsibleId)).map(o => (
+                            <option key={o.value} value={o.value}>{o.label}</option>
+                          ))}
                         </select>
+                        {currentUserRole !== 'OWNER' && (
+                          <span style={{ display: 'block', fontSize: '0.75rem', color: '#A0A0A0', marginTop: 4 }}>
+                            Tu explicación queda guardada con tu nombre; la Propietaria decide cómo se resuelve.
+                          </span>
+                        )}
                       </div>
 
                       <div className={styles.formGroup}>
@@ -883,17 +962,19 @@ El movimiento no se borra: se registra el contrario. ¿Por qué?`)
                           placeholder="Ej. La especialista repondrá los $10.000 en su liquidación de nómina"
                           value={closeResolutionReason}
                           onChange={e => setCloseResolutionReason(e.target.value)}
+                          maxLength={160}
                           required
                         />
                       </div>
 
                       <div className={styles.formGroup}>
-                        <label>Autorizado por *</label>
+                        <label>Autorizado por (opcional)</label>
                         <input
                           type="text"
+                          placeholder="Quién autorizó, si fue otra persona"
                           value={closeAuthorizedBy}
                           onChange={e => setCloseAuthorizedBy(e.target.value)}
-                          required
+                          maxLength={50}
                         />
                       </div>
                     </>
@@ -902,6 +983,7 @@ El movimiento no se borra: se registra el contrario. ¿Por qué?`)
                   <div className={styles.modalBtnGroup}>
                     <button
                       type="submit"
+                      disabled={isClosing}
                       className={currentDiscrepancy === 0 ? styles.closeSubmitBtnGreen : styles.closeSubmitBtn}
                     >
                       <Lock size={16} />
@@ -926,17 +1008,22 @@ El movimiento no se borra: se registra el contrario. ¿Por qué?`)
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <h3>Asistente de Reconciliación Anti-Descuadre</h3>
             <p className={styles.modalSub}>
-              Resolución de descuadre de <strong>${Math.abs(reconcilingSession.difference).toLocaleString()} COP</strong> del turno de <strong>{reconcilingSession.responsibleName}</strong>.
+              Resolución de {(reconcilingSession.difference || 0) < 0 ? 'un faltante' : 'un sobrante'} de <strong>${Math.abs(reconcilingSession.difference || 0).toLocaleString()} COP</strong> del turno de <strong>{reconcilingSession.responsibleName}</strong>.
             </p>
+            {reconcilingSession.differenceNote && (
+              <p className={styles.modalSub} style={{ background: 'rgba(212,175,55,0.08)', border: '1px solid rgba(212,175,55,0.3)', borderRadius: 8, padding: '8px 10px' }}>
+                Explicación de quien cerró: <em>{reconcilingSession.differenceNote}</em>
+              </p>
+            )}
 
             <form onSubmit={handleReconcileSubmit} className={styles.modalForm}>
               <div className={styles.formGroup}>
                 <label>Método de Saneamiento / Solución del Descuadre</label>
-                <select value={resolutionType} onChange={e => setResolutionType(e.target.value)}>
-                  <option value="Reposición Responsable">🙋 Reposición Directa por Trabajadora (Descuento de Nómina o Entrega)</option>
-                  <option value="Pago Olvidado">📝 Registro Tardío de Pago de Cita en Efectivo</option>
-                  <option value="Ajuste de Sobrante">💵 Registro de Sobrante Operativo en Caja</option>
-                  <option value="Gasto Menor No Anotado">🛒 Ajuste por Gasto Menor o Vueltos No Anotados</option>
+                <select value={resolutionType} onChange={e => setResolutionType(e.target.value)} required>
+                  <option value="" disabled>Elige qué pasó con la diferencia…</option>
+                  {resolutionOptionsFor(reconcilingSession.difference || 0, isWorker(reconcilingSession.responsibleId)).map(o => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
                 </select>
               </div>
 
@@ -947,17 +1034,19 @@ El movimiento no se borra: se registra el contrario. ¿Por qué?`)
                   placeholder="Ej. La trabajadora repuso el faltante de $20.000 COP en efectivo al cerrar"
                   value={resolutionReason}
                   onChange={e => setResolutionReason(e.target.value)}
+                  maxLength={160}
                   required
                 />
               </div>
 
               <div className={styles.formGroup}>
-                <label>Persona que Autoriza el Saneamiento</label>
+                <label>Persona que Autoriza el Saneamiento (opcional)</label>
                 <input
                   type="text"
+                  placeholder="Queda registrado a tu nombre; escribe aquí si autorizó otra persona"
                   value={resolvedBy}
                   onChange={e => setResolvedBy(e.target.value)}
-                  required
+                  maxLength={50}
                 />
               </div>
 

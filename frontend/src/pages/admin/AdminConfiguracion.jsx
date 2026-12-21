@@ -206,7 +206,13 @@ export default function AdminConfiguracion() {
       return
     }
 
-    await updateRolePin(pinModalRole, newPin)
+    try {
+      await updateRolePin(pinModalRole, newPin)
+    } catch (err) {
+      // Ej.: PIN débil, repetido o igual al de otro rol: el servidor explica por qué
+      setPinError(err?.message || 'No se pudo cambiar la clave. Intenta de nuevo.')
+      return
+    }
 
     const roleLabels = {
       OWNER: 'de la Propietaria (PIN Maestro)',
@@ -585,6 +591,8 @@ export default function AdminConfiguracion() {
                   <Mail size={16} />
                   <input 
                     type="email" 
+                    pattern="[^\s@]+@[^\s@]+\.[^\s@]+"
+                    title="Escribe el correo completo, por ejemplo nombre@gmail.com"
                     value={ownerEmail} 
                     onChange={e => markDirty(setOwnerEmail)(e.target.value)} 
                     placeholder="Ej: ceo@catherynerios.com" 
@@ -599,6 +607,8 @@ export default function AdminConfiguracion() {
                   <Mail size={16} />
                   <input 
                     type="email" 
+                    pattern="[^\s@]+@[^\s@]+\.[^\s@]+"
+                    title="Escribe el correo completo, por ejemplo nombre@gmail.com"
                     value={adminEmail} 
                     onChange={e => markDirty(setAdminEmail)(e.target.value)} 
                     placeholder="Ej: admin@catherynerios.com" 

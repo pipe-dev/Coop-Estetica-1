@@ -93,6 +93,10 @@ const sanitizeConfigForStorage = (cfg = {}) => {
   void productsAdminPin
   void specialistPin
   void telemetryPin
+  // Ninguna huella de PIN (servicesAdminPinHash, telemetryPinHash, ...) se guarda en el navegador.
+  for (const key of Object.keys(safeConfig)) {
+    if (/PinHash$/i.test(key)) delete safeConfig[key]
+  }
   return safeConfig
 }
 
@@ -471,9 +475,23 @@ export function AdminProvider({ children }) {
   // GESTIÓN DE CONFIGURACIÓN & CLAVES POR ROLES (DUEÑA)
   // ----------------------------------------------------
   const updateBusinessConfig = async (newConfig) => {
-    const merged = sanitizeConfigForStorage({ ...businessConfig, ...newConfig })
-    const saved = await api.updateConfig(merged)
-    const cleanSaved = sanitizeConfigForStorage(saved || merged)
+    // Solo se envía lo que se cambió: reenviar la configuración completa podía pisar datos que otra
+    // pantalla acababa de guardar (por ejemplo el horario de reservas).
+    const { masterPin, adminPin, servicesAdminPin, productsAdminPin, specialistPin, telemetryPin, ...changes } = newConfig || {}
+    const payload = {
+      ...sanitizeConfigForStorage(changes),
+      ...(masterPin !== undefined ? { masterPin } : {}),
+      ...(servicesAdminPin !== undefined ? { servicesAdminPin } : {}),
+      ...(productsAdminPin !== undefined ? { productsAdminPin } : {}),
+      ...(specialistPin !== undefined ? { specialistPin } : {}),
+      ...(telemetryPin !== undefined ? { telemetryPin } : {}),
+    }
+    void adminPin // nombre viejo del PIN de servicios: el servidor usa servicesAdminPin
+    delete payload.id
+    delete payload.updatedAt
+    delete payload.pinStatus
+    const saved = await api.updateConfig(payload)
+    const cleanSaved = sanitizeConfigForStorage({ ...businessConfig, ...changes, ...(saved || {}) })
     setBusinessConfig(cleanSaved)
     return cleanSaved
   }
@@ -491,8 +509,12 @@ export function AdminProvider({ children }) {
       updatePayload = { productsAdminPin: String(newPin).trim() }
     }
     if (role === 'SPECIALIST') updatePayload = { specialistPin: String(newPin).trim() }
+    delete updatePayload.adminPin // nombre viejo: el servidor usa servicesAdminPin
 
-    return await api.updateConfig(updatePayload)
+    const saved = await api.updateConfig(updatePayload)
+    // La respuesta trae el estado de cada PIN (asignado o no), nunca sus valores
+    if (saved && typeof saved === 'object') setBusinessConfig(prev => sanitizeConfigForStorage({ ...prev, ...saved }))
+    return saved
   }
 
   const verifyMasterPin = async (pin) => {
@@ -816,12 +838,13 @@ export function AdminProvider({ children }) {
       a.id === id
         ? {
             ...a,
-            ...(saved || {}),
             status: 'Cancelada',
             cancelReason: reason || 'Cancelación de Cita',
             cancelDetails: details || '',
             canceledBy: responsibleName || 'Administración',
-            canceledAt: saved?.canceledAt || nowStr
+            canceledAt: nowStr,
+            // Lo que guardó el servidor manda (quién anuló de verdad, a qué hora)
+            ...(saved || {}),
           }
         : a
     ))

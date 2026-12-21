@@ -129,7 +129,11 @@ export class ConfigNegocioService {
     };
   }
 
-  /** Cambia cualquier campo de configuración. Solo OWNER. Los PINs cambian con el PIN Maestro actual (salvo recuperación). */
+  /**
+   * Datos del negocio y PINs compartidos. Solo OWNER (la sesión de la dueña ya está autenticada).
+   * El horario de reservas NO se cambia aquí: tiene su propia ruta (PUT admin/schedule). Así una pantalla
+   * abierta con datos viejos no puede deshacer un horario recién guardado.
+   */
   async updateConfig(data: any, actor: Actor) {
     this.invalidateCache();
     const rawData = data || {};
@@ -143,14 +147,6 @@ export class ConfigNegocioService {
       }
     }
 
-    // Horario de reservas: se valida junto y se guarda solo lo que cambia.
-    const scheduleKeys = ['openMinute', 'closeMinute', 'slotStep', 'minNoticeMinutes', 'maxAdvanceDays'] as const;
-    const scheduleTouched = scheduleKeys.filter((k) => rawData[k] !== undefined && rawData[k] !== null && rawData[k] !== '');
-    if (scheduleTouched.length > 0) {
-      const next = validateSchedule(rawData, await loadSchedule(this.prisma));
-      for (const k of scheduleTouched) cleanData[k] = next[k];
-    }
-
     // Telemetry PIN no requiere el PIN Maestro: es un acceso de solo lectura separado.
     const telemetryPin = rawData.telemetryPin;
     if (telemetryPin !== undefined && telemetryPin !== null && String(telemetryPin).trim() !== '') {
@@ -161,7 +157,7 @@ export class ConfigNegocioService {
       cleanData.telemetryPinHash = await this.pins.hash(cleanTelPin);
     }
 
-    // Cambio de PIN compartido (maestro o de rol): exige el PIN Maestro actual.
+    // Cambio de PIN compartido (maestro o de rol): 6 dígitos, no débil y distinto de los demás.
     const sharedPins = PIN_FIELDS.filter(({ field }) => rawData[field] !== undefined && rawData[field] !== null);
     for (const { field, hashField, label } of sharedPins) {
       const cleanPin = String(rawData[field]).trim();
@@ -179,7 +175,7 @@ export class ConfigNegocioService {
     const update: Record<string, any> = { ...cleanData };
     const pinChanges = sharedPins.map(({ field, label }) => ({ field, label, pin: String(rawData[field]).trim() }));
 
-    const result = await this.prisma.businessConfig.upsert({
+    await this.prisma.businessConfig.upsert({
       where: { id: 'singleton' },
       update,
       create: { id: 'singleton', ...cleanData },
@@ -190,19 +186,24 @@ export class ConfigNegocioService {
     if (Object.keys(cleanData).some((k) => TEXT_FIELDS.includes(k))) {
       details.campos = Object.keys(cleanData).filter((k) => TEXT_FIELDS.includes(k));
     }
-    for (const k of scheduleTouched) details[k] = cleanData[k];
-    for (const { field, label } of pinChanges) {
+    for (const { field } of pinChanges) {
       details[field] = `PIN cambiado`;
+    }
+    const changedPins = pinChanges.map((p) => p.label);
+    if (cleanData.telemetryPinHash) {
+      details.telemetryPin = 'PIN cambiado';
+      changedPins.push('PIN de telemetría');
     }
     await this.ops.audit(
       this.prisma,
       actor,
       'CONFIGURACION_CAMBIADA',
-      `Actualizó la configuración del negocio${pinChanges.length ? `, incluyendo ${pinChanges.map((p) => p.label).join(', ')}` : ''}`,
+      `Actualizó la configuración del negocio${changedPins.length ? `, incluyendo ${changedPins.join(', ')}` : ''}`,
       details,
     );
 
-    return result;
+    // Se devuelve la misma vista sin claves que GET admin/config (nunca los hashes de los PIN).
+    return this.getAdminConfig();
   }
 
   // ----------------------------------------------------

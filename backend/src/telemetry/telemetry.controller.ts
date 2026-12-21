@@ -22,6 +22,15 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { PinService } from '../common/pin.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { getClientIp } from '../common/utils/client-ip';
+
+const LOG_LEVELS: LogLevel[] = ['info', 'warning', 'error', 'critical'];
+/** Recorta un texto que llega del navegador para que un registro nunca ocupe más de unos pocos KB. */
+const clip = (value: unknown, max: number): string | undefined => {
+  if (value === undefined || value === null) return undefined;
+  const text = typeof value === 'string' ? value : JSON.stringify(value) ?? String(value);
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+};
 
 @Controller('api/system-logs')
 export class TelemetryController {
@@ -42,9 +51,11 @@ export class TelemetryController {
    * Endpoint de ingesta de eventos (utilizado por el cliente React o servicios internos)
    * S.H.I.E.L.D. Pillar 5 & 13: Requiere autenticación y limitado a 30 eventos/min para evitar DoS
    */
+  // Cualquier persona del equipo con sesión puede reportar un error de su pantalla (leerlos sigue siendo solo
+  // de la Propietaria y Telemetría). Limitado para que nadie llene la base de datos.
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('OWNER', 'TELEMETRY')
-  @Throttle({ short: { limit: 30, ttl: 60000 }, medium: { limit: 100, ttl: 300000 } })
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS', 'ADMIN_PRODUCTOS', 'SPECIALIST', 'TELEMETRY')
+  @Throttle({ short: { limit: 10, ttl: 60000 }, medium: { limit: 30, ttl: 300000 } })
   @Post()
   @HttpCode(HttpStatus.OK)
   async createLog(
@@ -61,21 +72,25 @@ export class TelemetryController {
     },
     @Req() req: ExpressRequest,
   ) {
-    const clientIp =
-      (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'unknown';
-    const userAgent = req.headers['user-agent'] || 'unknown';
+    const clientIp = getClientIp(req);
+    const userAgent = clip(req.headers['user-agent'], 300) || 'unknown';
+    let metadata: Record<string, any> | undefined;
+    if (body.metadata && typeof body.metadata === 'object') {
+      const raw = clip(body.metadata, 4000) || '';
+      metadata = raw.endsWith('…') ? { truncated: raw } : body.metadata;
+    }
 
     const result = await this.telemetryService.logSystemEvent({
-      level: body.level || 'info',
-      source: body.source || 'client-runtime',
-      action: body.action || 'runtimeEvent',
-      message: body.message || 'Log registrado desde cliente',
-      error: body.error,
-      metadata: body.metadata,
+      level: LOG_LEVELS.includes(body.level as LogLevel) ? (body.level as LogLevel) : 'info',
+      source: clip(body.source, 80) || 'client-runtime',
+      action: clip(body.action, 80) || 'runtimeEvent',
+      message: clip(body.message, 500) || 'Log registrado desde cliente',
+      error: clip(body.error, 4000),
+      metadata,
       clientIp,
       userAgent,
-      version: body.version,
-      environment: body.environment,
+      version: clip(body.version, 40),
+      environment: clip(body.environment, 40),
     });
 
     return { success: true, id: result?.id };

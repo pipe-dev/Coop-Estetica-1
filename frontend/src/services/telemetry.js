@@ -83,10 +83,20 @@ export async function logClientEvent({
       environment: import.meta.env.MODE || 'production',
     };
 
+    // El servidor solo acepta registros de personas del equipo con sesión iniciada (evita que cualquiera llene
+    // la base de datos). Sin sesión (página pública) no se envía nada: sería rechazado de todas formas.
+    let token = null;
+    try {
+      token = sessionStorage.getItem('spa_admin_token') || localStorage.getItem('spa_admin_token') || sessionStorage.getItem('spa_telemetry_token');
+    } catch {
+      token = null;
+    }
+    if (!token || token.startsWith('local-')) return;
+
     // Envío asíncrono no bloqueante
     fetch(`${API_BASE_URL}/system-logs`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(payload),
       keepalive: true,
     }).catch((err) => {

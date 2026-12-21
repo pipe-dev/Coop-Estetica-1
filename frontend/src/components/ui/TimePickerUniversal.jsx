@@ -8,7 +8,8 @@ export default function TimePickerUniversal({
   onChange,
   label,
   placement = 'up',
-  align = 'right'
+  align = 'right',
+  disabled = false
 }) {
   const [isOpen, setIsOpen] = useState(false)
   const containerRef = useRef(null)
@@ -46,7 +47,8 @@ export default function TimePickerUniversal({
   }
 
   const hours = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-  const minutes = ['00', '15', '30', '45']
+  // Cada 5 minutos: el horario de reservas puede ir cada 10 o 20 minutos y hay horas "pegadas" (ej. 2:50)
+  const minutes = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55']
 
   // Outside click to close popover
   useEffect(() => {
@@ -69,7 +71,9 @@ export default function TimePickerUniversal({
         <button
           type="button"
           className={`${styles.triggerBtn} ${isOpen ? styles.triggerActive : ''}`}
-          onClick={() => setIsOpen(!isOpen)}
+          onClick={() => { if (!disabled) setIsOpen(!isOpen) }}
+          disabled={disabled}
+          style={disabled ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
         >
           <Clock size={16} className={styles.clockIcon} />
           <span className={styles.timeText}>{value || '10:00 AM'}</span>
@@ -78,7 +82,7 @@ export default function TimePickerUniversal({
 
         {/* FLOATING POPOVER */}
         <AnimatePresence>
-          {isOpen && (
+          {isOpen && !disabled && (
             <motion.div
               initial={{ opacity: 0, y: placement === 'up' ? 8 : -8, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
