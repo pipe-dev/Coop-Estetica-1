@@ -1,13 +1,38 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { json, urlencoded } from 'express';
 import * as compression from 'compression';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { TelemetryService } from './telemetry/telemetry.service';
+
+let telemetry: TelemetryService | null = null;
+
+// Red de seguridad: si una tarea que corre aparte (por ejemplo un envío de correo) falla sin que nadie
+// atienda el error, se registra en la consola y en Telemetría en vez de apagar todo el servidor (Node lo
+// apagaría y Render tardaría un minuto en revivirlo). Los errores de cada pedido los atiende AllExceptionsFilter.
+process.on('unhandledRejection', (reason: unknown) => {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  Logger.error(`Error suelto sin atender: ${reason instanceof Error ? reason.stack : message}`, 'Proceso');
+  telemetry
+    ?.logSystemEvent({
+      level: 'critical',
+      source: 'server-runtime',
+      action: 'unhandledRejection',
+      message: message.slice(0, 500),
+      error: reason,
+    })
+    .catch(() => undefined);
+});
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  try {
+    telemetry = app.get(TelemetryService, { strict: false });
+  } catch {
+    telemetry = null;
+  }
 
   // Compresión Gzip para reducir ~75% el tamaño de respuestas JSON en redes móviles
   app.use(compression({ threshold: 1024 }));
@@ -71,4 +96,9 @@ async function bootstrap() {
   console.log(`======================================================\n`);
 }
 
-bootstrap();
+// Si el servidor no logra arrancar (por ejemplo la base no responde), se termina con error para que
+// Render lo vuelva a intentar. No debe quedar "vivo" sin atender pedidos.
+bootstrap().catch((err) => {
+  Logger.error(`El servidor no pudo arrancar: ${err instanceof Error ? err.stack : err}`, 'Arranque');
+  process.exit(1);
+});
