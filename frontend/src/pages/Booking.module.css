@@ -1183,9 +1183,11 @@
 
 .floatingCartBar {
   position: fixed;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px)); /* por encima del menú inferior de la app */
+  /* Centrada sin transform: la animación de entrada (framer-motion) reemplaza el transform y la corría a la derecha */
+  left: 0;
+  right: 0;
+  margin: 0 auto;
   width: calc(100% - 40px);
   max-width: 820px;
   background: rgba(18, 18, 20, 0.94);
@@ -1457,7 +1459,7 @@
   .contactGrid { grid-template-columns: 1fr; }
   .whatsappActionCard { flex-direction: column; align-items: flex-start; }
   .whatsappDirectBtn { width: 100%; justify-content: center; }
-  .floatingCartBar { flex-direction: column; border-radius: 20px; padding: 14px; gap: 10px; bottom: 12px; }
+  .floatingCartBar { flex-direction: column; border-radius: 20px; padding: 14px; gap: 10px; bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
   .cartBarInfo { justify-content: space-between; width: 100%; }
   .cartActions { width: 100%; justify-content: space-between; }
   .cartContinueBtn { flex: 1; justify-content: center; }

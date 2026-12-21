@@ -35,6 +35,7 @@ import { formatCOP, formatCOPInput, parseCOPInput, getLocalDateString } from '..
 import styles from './AdminConfiguracion.module.css'
 import { backdropClose } from '../../utils/backdropClose'
 import { notify, confirmDialog } from '../../utils/dialogs'
+import ScheduleSettings from '../../components/admin/ScheduleSettings'
 
 export default function AdminConfiguracion() {
   const { 
@@ -267,7 +268,7 @@ export default function AdminConfiguracion() {
     }
   }
 
-  const handleAddClosedDate = (e) => {
+  const handleAddClosedDate = async (e) => {
     e.preventDefault()
     if (!newCloseDate) {
       notify('Por favor selecciona una fecha en el calendario.')
@@ -278,18 +279,25 @@ export default function AdminConfiguracion() {
       ? (customCloseType.trim() || 'Otro') 
       : newCloseType
 
-    addClosedDate({
-      date: newCloseDate,
-      reason: newCloseReason.trim() || `Cierre por ${resolvedType}`,
-      type: resolvedType
-    })
+    let saved = null
+    try {
+      saved = await addClosedDate({
+        date: newCloseDate,
+        reason: newCloseReason.trim() || `Cierre por ${resolvedType}`,
+        type: resolvedType
+      })
+    } catch (err) {
+      notify(err?.message || 'No se pudo cerrar esa fecha.')
+      return
+    }
 
-    setCloseSuccessMsg(`Fecha ${newCloseDate} bloqueada para reservas (${resolvedType}).`)
+    const pending = saved?.affectedAppointments || 0
+    setCloseSuccessMsg(`Fecha ${newCloseDate} bloqueada para reservas (${resolvedType}).${pending > 0 ? ` Ojo: ese día ya hay ${pending} cita(s) agendada(s); muévelas o anúlalas desde la Agenda.` : ''}`)
     setNewCloseDate('')
     setNewCloseReason('')
     setCustomCloseType('')
     setNewCloseType('Festivo')
-    setTimeout(() => setCloseSuccessMsg(''), 3500)
+    setTimeout(() => setCloseSuccessMsg(''), pending > 0 ? 12000 : 3500)
   }
 
   // ----------------------------------------------------
@@ -452,7 +460,17 @@ export default function AdminConfiguracion() {
           <CalendarX size={16} />
           <span>Festivos, Vacaciones & Cierres</span>
         </button>
+
+        <button
+          type="button"
+          className={`${styles.tabBtn} ${activeTab === 'horario' ? styles.tabActive : ''}`}
+          onClick={() => setActiveTab('horario')}
+        >
+          <span>Horario de reservas</span>
+        </button>
       </div>
+
+      {activeTab === 'horario' && <ScheduleSettings />}
 
       {/* ─────────────────────────────────────────────────────────────
           TAB 1: GENERAL & REDES & PIN
@@ -1031,7 +1049,7 @@ export default function AdminConfiguracion() {
                     <button
                       type="button"
                       className={styles.deleteCloseBtn}
-                      onClick={() => deleteClosedDate(item.id)}
+                      onClick={() => deleteClosedDate(item.id).catch(err => notify(err?.message || 'No se pudo abrir esa fecha.'))}
                       title="Desbloquear fecha"
                     >
                       <Trash2 size={15} />

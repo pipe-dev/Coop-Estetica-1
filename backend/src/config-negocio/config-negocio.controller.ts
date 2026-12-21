@@ -96,15 +96,15 @@ export class ConfigNegocioController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Post('admin/closed-dates')
-  async createClosedDate(@Body() body: any) {
-    return this.configService.createClosedDate(body);
+  async createClosedDate(@Body() body: any, @Request() req: any) {
+    return this.configService.createClosedDate(body, req.user);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
   @Delete('admin/closed-dates/:id')
-  async deleteClosedDate(@Param('id') id: string) {
-    return this.configService.deleteClosedDate(id);
+  async deleteClosedDate(@Param('id') id: string, @Request() req: any) {
+    return this.configService.deleteClosedDate(id, req.user);
   }
 
   // ----------------------------------------------------

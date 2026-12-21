@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, Request, Res, UseGuards } from '@nestjs/common';
+import { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { webActor } from '../common/actor';
@@ -14,13 +15,16 @@ export class AppointmentsController {
   // ----------------------------------------------------
   // PÁGINA PÚBLICA
   // ----------------------------------------------------
-  @Throttle({ short: { limit: 15, ttl: 60000 }, medium: { limit: 60, ttl: 300000 } })
+  @Throttle({ short: { limit: 30, ttl: 60000 }, medium: { limit: 150, ttl: 300000 } })
   @Get('availability')
   getAvailability(
+    @Res({ passthrough: true }) res: Response,
     @Query('date') date?: string,
     @Query('duration') duration?: string,
     @Query('specialistId') specialistId?: string,
   ) {
+    // Los horarios libres cambian con cada reserva: nunca se guardan en cache.
+    res.setHeader('Cache-Control', 'no-store');
     return this.appointmentsService.getAvailability(date, Number(duration) || 60, specialistId);
   }
 

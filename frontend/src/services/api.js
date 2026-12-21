@@ -399,6 +399,22 @@ export const api = {
     return parseApiJsonOrThrow(res, 'Error al actualizar especialista')
   },
 
+  // Ausencias de las especialistas (vacaciones, incapacidad, permisos)
+  async getTimeOff() {
+    const res = await authFetch(`${API_BASE_URL}/admin/team/time-off`)
+    return parseApiJsonOrThrow(res, 'No se pudieron cargar las ausencias')
+  },
+
+  async createTimeOff(data) {
+    const res = await authFetch(`${API_BASE_URL}/admin/team/time-off`, { method: 'POST', body: JSON.stringify(data) })
+    return parseApiJsonOrThrow(res, 'No se pudo guardar la ausencia')
+  },
+
+  async deleteTimeOff(id) {
+    const res = await authFetch(`${API_BASE_URL}/admin/team/time-off/${id}`, { method: 'DELETE' })
+    return parseApiJsonOrThrow(res, 'No se pudo quitar la ausencia')
+  },
+
   async deleteTeamMember(id) {
     const res = await authFetch(`${API_BASE_URL}/admin/team/${id}`, {
       method: 'DELETE',
@@ -583,22 +599,31 @@ export const api = {
     return parseApiJsonOrThrow(res, 'Error al eliminar cita o bloqueo')
   },
 
-  async bookAppointment(data) {
+  // La clave de idempotencia hace que un reintento (mala señal, doble clic) devuelva la misma cita en vez de duplicarla.
+  async bookAppointment(data, idempotencyKey) {
     let res
     try {
       res = await fetch(`${API_BASE_URL}/appointments/book`, {
         method: 'POST',
-        headers: getAdminHeaders(),
+        headers: { ...getAdminHeaders(), ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
         body: JSON.stringify(data),
       })
     } catch (networkError) {
-      throw new Error('No pudimos conectar con el sistema. Por favor revisa tu conexión a internet y vuelve a intentar.')
+      const err = new Error('No pudimos conectar con el sistema. Revisa tu conexión a internet y vuelve a intentar.')
+      err.status = 0
+      throw err
     }
 
     if (!res.ok) {
       const errorData = await res.json().catch(() => ({}))
       const msg = Array.isArray(errorData.message) ? errorData.message.join(', ') : errorData.message
-      throw new Error(msg || 'El horario que elegiste ya fue tomado por otra persona. Por favor selecciona otra hora.')
+      const err = new Error(
+        res.status === 429
+          ? 'Hiciste muchos intentos seguidos. Espera un minuto y vuelve a intentar.'
+          : msg || 'El horario que elegiste ya fue tomado por otra persona. Por favor selecciona otra hora.',
+      )
+      err.status = res.status
+      throw err
     }
 
     return await res.json()

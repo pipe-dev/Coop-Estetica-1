@@ -10,6 +10,8 @@ import { OperationsService, Tx } from '../common/operations.service';
 import { PinService } from '../common/pin.service';
 import { Actor } from '../common/actor';
 import { sanitizeString } from '../common/utils/sanitizer';
+import { addDays, loadSchedule, validateSchedule } from '../appointments/schedule';
+import { getTodayBogotaStr, assertDateStr } from '../common/utils/bogota-date';
 
 const PIN_FIELDS: Array<{
   field: 'masterPin' | 'servicesAdminPin' | 'productsAdminPin' | 'specialistPin';
@@ -79,6 +81,8 @@ export class ConfigNegocioService {
         tiktokUrl: config.tiktokUrl,
         facebookUrl: config.facebookUrl,
         promoBanner: config.promoBanner,
+        openMinute: config.openMinute,
+        closeMinute: config.closeMinute,
         updatedAt: config.updatedAt,
       };
     });
@@ -108,6 +112,11 @@ export class ConfigNegocioService {
       tiktokUrl: config.tiktokUrl,
       facebookUrl: config.facebookUrl,
       promoBanner: config.promoBanner,
+      openMinute: config.openMinute,
+      closeMinute: config.closeMinute,
+      slotStep: config.slotStep,
+      minNoticeMinutes: config.minNoticeMinutes,
+      maxAdvanceDays: config.maxAdvanceDays,
       updatedAt: config.updatedAt,
       // Estado de cada PIN: true si ya hay uno asignado, false si nadie lo abre hasta que la Propietaria lo ponga.
       pinStatus: {
@@ -132,6 +141,14 @@ export class ConfigNegocioService {
           ? String(rawData[key]).replace(/\D/g, '').slice(0, 15)
           : String(rawData[key]).trim();
       }
+    }
+
+    // Horario de reservas: se valida junto y se guarda solo lo que cambia.
+    const scheduleKeys = ['openMinute', 'closeMinute', 'slotStep', 'minNoticeMinutes', 'maxAdvanceDays'] as const;
+    const scheduleTouched = scheduleKeys.filter((k) => rawData[k] !== undefined && rawData[k] !== null && rawData[k] !== '');
+    if (scheduleTouched.length > 0) {
+      const next = validateSchedule(rawData, await loadSchedule(this.prisma));
+      for (const k of scheduleTouched) cleanData[k] = next[k];
     }
 
     // Telemetry PIN no requiere el PIN Maestro: es un acceso de solo lectura separado.
@@ -173,6 +190,7 @@ export class ConfigNegocioService {
     if (Object.keys(cleanData).some((k) => TEXT_FIELDS.includes(k))) {
       details.campos = Object.keys(cleanData).filter((k) => TEXT_FIELDS.includes(k));
     }
+    for (const k of scheduleTouched) details[k] = cleanData[k];
     for (const { field, label } of pinChanges) {
       details[field] = `PIN cambiado`;
     }
@@ -232,20 +250,40 @@ export class ConfigNegocioService {
     );
   }
 
-  async createClosedDate(data: { date: string; reason: string; type?: string }) {
-    this.invalidateCache();
-    return this.prisma.closedDate.upsert({
-      where: { date: data.date },
-      update: { reason: data.reason, type: data.type || 'Festivo' },
-      create: { date: data.date, reason: data.reason, type: data.type || 'Festivo' },
+  /** Cuántas citas (sin cancelar) ya hay en un rango de fechas: se avisa para que se muevan o se anulen. */
+  private countBookings(from: string, to: string) {
+    return this.prisma.appointment.count({
+      where: { date: { gte: from, lte: to }, deletedAt: null, isBlocked: false, status: { in: ['Reservada', 'En Atención'] } },
     });
   }
 
-  async deleteClosedDate(id: string) {
+  async createClosedDate(data: { date: string; reason: string; type?: string }, actor?: Actor) {
+    const date = assertDateStr(data?.date, 'La fecha de cierre');
+    if (date < getTodayBogotaStr()) throw new BadRequestException('No se puede cerrar una fecha que ya pasó.');
+    if (date > addDays(getTodayBogotaStr(), 800)) throw new BadRequestException('Esa fecha está demasiado lejos.');
+    const reason = sanitizeString(data?.reason, 120) || 'Cierre';
+    const type = sanitizeString(data?.type, 40) || 'Festivo';
+    const affectedAppointments = await this.countBookings(date, date);
+    const saved = await this.ops.run(actor || { id: 'sistema', name: 'Sistema', role: 'SYSTEM' }, 'config.cerrar-fecha', async (tx) => {
+      const row = await tx.closedDate.upsert({ where: { date }, update: { reason, type }, create: { date, reason, type } });
+      await this.ops.audit(tx, actor || null, 'FECHA_CERRADA', `Cerró el ${date} para reservas: ${reason}`, { fecha: date, citasAfectadas: affectedAppointments });
+      return row;
+    });
     this.invalidateCache();
-    return this.prisma.closedDate.delete({ where: { id } });
+    return { ...saved, affectedAppointments };
   }
 
+  async deleteClosedDate(id: string, actor?: Actor) {
+    const row = await this.prisma.closedDate.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException('Esa fecha cerrada ya no existe.');
+    const removed = await this.ops.run(actor || { id: 'sistema', name: 'Sistema', role: 'SYSTEM' }, `config.abrir-fecha:${id}`, async (tx) => {
+      const gone = await tx.closedDate.delete({ where: { id } });
+      await this.ops.audit(tx, actor || null, 'FECHA_ABIERTA', `Volvió a abrir el ${row.date} para reservas`, { fecha: row.date });
+      return gone;
+    });
+    this.invalidateCache();
+    return removed;
+  }
   // ----------------------------------------------------
   // ANUNCIOS & PROMOCIONES WEB (ADMIN PRODUCTOS / DUEÑA)
   // ----------------------------------------------------

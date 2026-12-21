@@ -1,7 +1,8 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { Calendar as CalendarIcon, Filter, Plus, Clock, User, Phone, CheckCircle, XCircle, RotateCcw, ChevronLeft, ChevronRight, Edit2, Trash2 } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
+import { api } from '../../services/api'
 import { getLocalDateString } from '../../utils/currencyUtils'
 import ConfirmSaleModal from '../../components/admin/ConfirmSaleModal'
 import CancelAppointmentModal from '../../components/admin/CancelAppointmentModal'
@@ -32,7 +33,8 @@ export default function AdminAgenda() {
     reactivateAppointment, 
     currentUserRole,
     currentSpecialistId,
-    setCurrentSpecialistId
+    setCurrentSpecialistId,
+    businessConfig
   } = useAdmin()
 
   const isSpecialist = currentUserRole === 'SPECIALIST'
@@ -106,6 +108,23 @@ export default function AdminAgenda() {
   const [specialistId, setSpecialistId] = useState(teamMembers[0]?.id || '1')
   const [addDate, setAddDate] = useState(getLocalDateString())
   const [time, setTime] = useState('10:00 AM')
+
+  // Horas libres reales (las mismas que ve la clienta en la web) para agendar sin dejar minutos sueltos
+  const [savingAdd, setSavingAdd] = useState(false)
+  const [freeSlots, setFreeSlots] = useState([])
+  const to12 = (label) => {
+    const m = /^(\d{1,2}):(\d{2}) (AM|PM)$/.exec(label || '')
+    return m ? `${m[1].padStart(2, '0')}:${m[2]} ${m[3]}` : label
+  }
+  useEffect(() => {
+    if (!showAddModal || !specialistId || !serviceId) { setFreeSlots([]); return undefined }
+    let live = true
+    const srv = servicesList.find(s => s.id === serviceId)
+    api.getAvailability(addDate || selectedDate, Number(srv?.duration) || 60, specialistId)
+      .then(res => { if (live) setFreeSlots(Array.isArray(res?.availableSlots) ? res.availableSlots : []) })
+      .catch(() => { if (live) setFreeSlots([]) })
+    return () => { live = false }
+  }, [showAddModal, specialistId, serviceId, addDate, selectedDate, servicesList])
 
   // Block Modal state
   const [showBlockModal, setShowBlockModal] = useState(false)
@@ -345,6 +364,8 @@ export default function AdminAgenda() {
     const serviceObj = servicesList.find(s => s.id === serviceId)
     const specialistObj = teamMembers.find(m => m.id === specialistId)
 
+    if (savingAdd) return
+    setSavingAdd(true)
     try {
       await addAppointment({
         clientName: clientName.trim(),
@@ -364,6 +385,8 @@ export default function AdminAgenda() {
       setShowAddModal(false)
     } catch (err) {
       notify(err?.message || 'No se pudo agendar la cita en esa franja horaria.')
+    } finally {
+      setSavingAdd(false)
     }
   }
 
@@ -801,7 +824,7 @@ export default function AdminAgenda() {
                   required
                 >
                   <option value="">Seleccionar especialista...</option>
-                  {teamMembers.map(m => (
+                  {teamMembers.filter(m => m.active !== false).map(m => (
                     <option key={m.id} value={m.id}>{m.name}</option>
                   ))}
                 </select>
@@ -827,12 +850,25 @@ export default function AdminAgenda() {
                 />
               </div>
 
+              {freeSlots.length > 0 ? (
+                <div className={styles.formGroup}>
+                  <label>Horas libres de esta especialista (toca una)</label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 110, overflowY: 'auto' }}>
+                    {freeSlots.map(slot => (
+                      <button type="button" key={slot} onClick={() => setTime(to12(slot))} className={styles.chipBtn} style={to12(slot) === time ? { borderColor: '#D4AF37', color: '#D4AF37' } : undefined}>{slot}</button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <small style={{ color: '#A0A0A0' }}>Sin horas libres sugeridas para ese día. Aun así puedes escribir una hora; el sistema no permite cruces.</small>
+              )}
+
               <div className={styles.modalBtnGroup}>
                 <button type="button" className={styles.closeBtn} onClick={() => setShowAddModal(false)}>
                   Cancelar
                 </button>
-                <button type="submit" className={styles.saveBtn}>
-                  Confirmar Reserva
+                <button type="submit" className={styles.saveBtn} disabled={savingAdd}>
+                  {savingAdd ? 'Guardando…' : 'Confirmar Reserva'}
                 </button>
               </div>
             </form>
@@ -857,7 +893,7 @@ export default function AdminAgenda() {
                   onChange={e => setBlockSpecialistId(e.target.value)}
                   required
                 >
-                  {teamMembers.map(m => (
+                  {teamMembers.filter(m => m.active !== false).map(m => (
                     <option key={m.id} value={m.id}>{m.name}</option>
                   ))}
                 </select>
@@ -899,6 +935,18 @@ export default function AdminAgenda() {
                   />
                 </div>
               )}
+
+              <button
+                type="button"
+                className={styles.chipBtn}
+                onClick={() => {
+                  const fmt = (m) => `${String(Math.floor(m / 60) % 12 || 12).padStart(2, '0')}:${String(m % 60).padStart(2, '0')} ${Math.floor(m / 60) >= 12 ? 'PM' : 'AM'}`
+                  setBlockStartTime(fmt(businessConfig?.openMinute ?? 480))
+                  setBlockEndTime(fmt(businessConfig?.closeMinute ?? 1140))
+                }}
+              >
+                Todo el día (según el horario del negocio)
+              </button>
 
               {/* UNIVERSAL TIME PICKER SECTION */}
               <div className={styles.formRow}>
@@ -988,7 +1036,7 @@ export default function AdminAgenda() {
                   onChange={e => setEditSpecialistId(e.target.value)}
                   required
                 >
-                  {teamMembers.map(m => (
+                  {teamMembers.filter(m => m.active !== false).map(m => (
                     <option key={m.id} value={m.id}>{m.name}</option>
                   ))}
                 </select>
@@ -1083,7 +1131,7 @@ export default function AdminAgenda() {
                   onChange={e => setEditBlockSpecialistId(e.target.value)}
                   required
                 >
-                  {teamMembers.map(m => (
+                  {teamMembers.filter(m => m.active !== false).map(m => (
                     <option key={m.id} value={m.id}>{m.name}</option>
                   ))}
                 </select>

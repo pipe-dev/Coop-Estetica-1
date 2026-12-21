@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Link, useLocation } from 'react-router-dom'
 import { 
@@ -171,41 +171,74 @@ function Booking() {
     setSelectedServices(prev => prev.filter(item => item.id !== srvId))
   }
 
-  // Consulta de Disponibilidad de Bloque Continuo
-  useEffect(() => {
+  // Consulta de Disponibilidad de Bloque Continuo. Se vuelve a consultar sola cada 20 s y al volver a la pestaña:
+  // si otra persona toma la hora que tenías elegida, se quita y se te avisa antes de que intentes reservarla.
+  const [slotsNotice, setSlotsNotice] = useState('')
+  const [slotsReason, setSlotsReason] = useState('')
+  const requestSeq = useRef(0)
+  const chosenTimeRef = useRef('')
+  chosenTimeRef.current = booking.time
+
+  const loadSlots = useCallback(async (silent = false) => {
     if (!booking.date) return
+    const seq = ++requestSeq.current
+    if (!silent) {
+      setIsLoadingSlots(true)
+      setSlotsError(false)
+    }
+    try {
+      const dur = totalDuration > 0 ? totalDuration : 60
+      const res = await api.getAvailability(booking.date, dur, booking.specialist)
+      if (seq !== requestSeq.current) return
+      if (!res || !Array.isArray(res.availableSlots)) throw new Error('respuesta inválida')
+      setSlotsError(false)
+      setAvailableSlots(res.availableSlots)
+      setSlotsReason(res.reason || '')
+      if (res.suggestedSpecialistId) setSuggestedSpecialist(res.suggestedSpecialistId)
+      const chosen = chosenTimeRef.current
+      if (chosen && !res.availableSlots.includes(chosen)) {
+        setBooking(prev => (prev.time === chosen ? { ...prev, time: '' } : prev))
+        setSlotsNotice(`El horario de las ${chosen} ya no está disponible. Elige otra hora de la lista.`)
+      }
+    } catch {
+      if (seq === requestSeq.current && !silent) {
+        setSlotsError(true)
+        setAvailableSlots([])
+      }
+    } finally {
+      if (seq === requestSeq.current && !silent) setIsLoadingSlots(false)
+    }
+  }, [booking.date, booking.specialist, totalDuration])
 
-    let isMounted = true
-    setIsLoadingSlots(true)
-    setSlotsError(false)
+  useEffect(() => {
+    setSlotsNotice('')
+    loadSlots(false)
+  }, [loadSlots, availabilityRetryTick])
 
-    const dur = totalDuration > 0 ? totalDuration : 60
-    api.getAvailability(booking.date, dur, booking.specialist)
-      .then(res => {
-        if (!isMounted) return
-        if (!res || !Array.isArray(res.availableSlots)) {
-          setSlotsError(true)
-          setAvailableSlots([])
-          return
-        }
-        setAvailableSlots(res.availableSlots)
-        if (res.suggestedSpecialistId) {
-          setSuggestedSpecialist(res.suggestedSpecialistId)
-        }
-      })
-      .catch(() => {
-        if (isMounted) {
-          setSlotsError(true)
-          setAvailableSlots([])
-        }
-      })
-      .finally(() => {
-        if (isMounted) setIsLoadingSlots(false)
-      })
+  useEffect(() => {
+    if (!booking.date) return undefined
+    const refresh = () => {
+      if (document.visibilityState === 'visible') loadSlots(true)
+    }
+    const timer = setInterval(refresh, 20000)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [booking.date, loadSlots])
 
-    return () => { isMounted = false }
-  }, [booking.date, booking.specialist, totalDuration, availabilityRetryTick])
-
+  // Clave para que un reintento (mala señal, doble clic) no duplique la cita
+  const attemptRef = useRef({ sig: '', key: '' })
+  const keyFor = (sig) => {
+    if (attemptRef.current.sig !== sig) {
+      const rnd = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `k${Date.now()}${Math.random().toString(16).slice(2)}`
+      attemptRef.current = { sig, key: rnd }
+    }
+    return attemptRef.current.key
+  }
   // 1-CLICK AUTO-ADVANCE HANDLERS
   const handleCategorySelect = (catId) => {
     setBooking(prev => ({
@@ -279,7 +312,7 @@ function Booking() {
         specialistId: booking.specialist === 'any' ? 'any' : payload.specialistId,
         date: payload.date,
         time: payload.time,
-      })
+      }, keyFor([payload.date, payload.time, booking.specialist, payload.clientPhone, selectedServices.map(x => x.id).join(',')].join('|')))
 
       const finalConfirmation = {
         ...payload,
@@ -303,6 +336,16 @@ function Booking() {
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (e) {
       console.error('Error al agendar cita:', e)
+      if (e?.status === 400 || e?.status === 409) {
+        // El horario ya no está libre: se quita de la selección y se actualiza la lista.
+        attemptRef.current = { sig: '', key: '' }
+        setBooking(prev => ({ ...prev, time: '' }))
+        setSlotsNotice(e.message)
+        loadSlots(true)
+        setBookingError(e.message)
+        setIsSubmitting(false)
+        return
+      }
       setBookingError(e.message || 'No pudimos confirmar tu cita por un problema de conexión. Por favor revisa tu internet o escríbenos por WhatsApp para apartarte el turno de inmediato.')
     } finally {
       setIsSubmitting(false)
@@ -770,6 +813,12 @@ function Booking() {
                         )}
                       </div>
 
+                      {slotsNotice && (
+                        <div role="alert" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.4)', color: '#FCD34D', fontSize: '0.82rem', fontWeight: 600 }}>
+                          {slotsNotice}
+                        </div>
+                      )}
+
                       {!booking.date ? (
                         <div className={styles.selectDatePrompt}>
                           <CalendarIcon size={32} className={styles.promptIcon} />
@@ -811,7 +860,7 @@ function Booking() {
                             Sin Horarios Continuos Libres
                           </strong>
                           <p style={{ color: '#A0A0A0', fontSize: '0.78rem', margin: 0 }}>
-                            No encontramos un bloque continuo de {Math.floor(totalDuration / 60)}h {totalDuration % 60}m libre para esta fecha. Por favor elige otro día.
+                            {slotsReason ? `${slotsReason} ` : `No encontramos un bloque continuo de ${Math.floor(totalDuration / 60)}h ${totalDuration % 60}m libre para esta fecha. `}Por favor elige otro día.
                           </p>
                         </div>
                       ) : (

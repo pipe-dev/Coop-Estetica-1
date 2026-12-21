@@ -8,6 +8,7 @@ import { exportPayrollReport } from '../../utils/exportUtils'
 import styles from './AdminEquipo.module.css'
 import { backdropClose } from '../../utils/backdropClose'
 import { notify, confirmDialog, promptDialog } from '../../utils/dialogs'
+import TeamMemberModal from '../../components/admin/TeamMemberModal'
 
 export default function AdminEquipo() {
   const {
@@ -20,6 +21,7 @@ export default function AdminEquipo() {
     updateTeamMember
   } = useAdmin()
   
+  const [editingMember, setEditingMember] = useState(null)
   const [showAddModal, setShowAddModal] = useState(false)
   const [name, setName] = useState('')
   const [role, setRole] = useState('')
@@ -212,7 +214,7 @@ export default function AdminEquipo() {
       <div className={styles.summaryStatsGrid}>
         <div className={styles.metricCard}>
           <span className={styles.metricLabel}>Especialistas Activas</span>
-          <span className={styles.metricValue}>{teamMembers.length}</span>
+          <span className={styles.metricValue}>{teamMembers.filter(m => m.active !== false).length}</span>
         </div>
 
         <div className={styles.metricCard}>
@@ -251,7 +253,7 @@ export default function AdminEquipo() {
                   {member.name.charAt(0)}
                 </div>
                 <div className={styles.headerInfo}>
-                  <h4 className={styles.workerName}>{member.name}</h4>
+                  <h4 className={styles.workerName}>{member.name}{member.active === false ? ' (inactiva)' : ''}</h4>
                   <span className={styles.workerRole}>{member.role}</span>
                 </div>
                 
@@ -298,6 +300,9 @@ export default function AdminEquipo() {
               </div>
 
               <div className={styles.cardFooter}>
+                <button type="button" className={styles.editRateBtn} onClick={() => setEditingMember(member)} title="Datos, días y horario de atención, ausencias">
+                  Datos, horario y ausencias
+                </button>
                 <button
                   type="button"
                   className={styles.payBtn}
@@ -315,6 +320,8 @@ export default function AdminEquipo() {
           )
         })}
       </div>
+
+      {editingMember && <TeamMemberModal key={editingMember.id} member={editingMember} onClose={() => setEditingMember(null)} />}
 
       {/* ADD MEMBER MODAL */}
       {showAddModal && (

@@ -1,4 +1,4 @@
-﻿import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards, Res, Request } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards, Res, Request } from '@nestjs/common';
 import { Response } from 'express';
 import { TeamService } from './team.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -20,6 +20,27 @@ export class TeamController {
   @Get('admin/team')
   async getAdminTeam() {
     return this.teamService.getAllAdmin();
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
+  @Get('admin/team/time-off')
+  async listTimeOff() {
+    return this.teamService.listTimeOff();
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
+  @Post('admin/team/time-off')
+  async createTimeOff(@Body() body: any, @Request() req: any) {
+    return this.teamService.createTimeOff(body || {}, req.user);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('OWNER', 'ADMIN', 'ADMIN_SERVICIOS')
+  @Delete('admin/team/time-off/:id')
+  async deleteTimeOff(@Param('id') id: string, @Request() req: any) {
+    return this.teamService.deleteTimeOff(id, req.user);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

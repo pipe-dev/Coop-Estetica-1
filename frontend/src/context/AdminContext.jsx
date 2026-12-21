@@ -916,7 +916,9 @@ export function AdminProvider({ children }) {
   const addClosedDate = async (data) => {
     const saved = await api.createClosedDate(data)
     if (saved && saved.id) {
-      setClosedDates(prev => [saved, ...prev])
+      // eslint-disable-next-line no-unused-vars
+      const { affectedAppointments, ...row } = saved
+      setClosedDates(prev => [row, ...prev.filter(c => c.date !== row.date)])
     }
     return saved
   }

@@ -62,6 +62,12 @@ model BusinessConfig {
   servicesAdminPinHash String?   // PIN compartido: administración de servicios
   productsAdminPinHash String?   // PIN compartido: administración de productos
   specialistPinHash    String?   // PIN compartido: especialistas
+  // Horario de reservas (minutos desde la medianoche). Se cambia desde Configuración.
+  openMinute       Int @default(480)
+  closeMinute      Int @default(1140)
+  slotStep         Int @default(30)
+  minNoticeMinutes Int @default(0)
+  maxAdvanceDays   Int @default(120)
   telemetryPinHash     String?   // PIN de la consola de telemetría
   updatedAt      DateTime  @updatedAt
 }
@@ -83,6 +89,11 @@ model TeamMember {
   active         Boolean       @default(true)
   deletedAt      DateTime?     // Borrado lógico: no se elimina el historial contable
   
+  // Días de la semana que atiende (0 = domingo ... 6 = sábado) y su horario propio (vacío = el del negocio).
+  workDays       Int[]         @default([0, 1, 2, 3, 4, 5, 6])
+  workStart      Int?
+  workEnd        Int?
+  timeOff        TimeOff[]
   user           User?
   appointments   Appointment[]
   payrollRecords PayrollRecord[]
@@ -378,6 +389,19 @@ model Membership {
 // ----------------------------------------------------
 // 13. DÍAS DE CIERRE, FESTIVOS & VACACIONES
 // ----------------------------------------------------
+// Ausencias de una especialista (vacaciones, incapacidad, permiso de varios días). Ambas fechas incluidas.
+model TimeOff {
+  id           String     @id @default(uuid())
+  specialistId String
+  specialist   TeamMember @relation(fields: [specialistId], references: [id], onDelete: Cascade)
+  startDate    String     // YYYY-MM-DD
+  endDate      String     // YYYY-MM-DD
+  reason       String     @default("Vacaciones")
+  createdAt    DateTime   @default(now())
+
+  @@index([specialistId, startDate, endDate])
+}
+
 model ClosedDate {
   id        String   @id @default(uuid())
   date      String   @unique

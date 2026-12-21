@@ -1,11 +1,11 @@
-import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { Actor } from './actor';
 
 export type Tx = Prisma.TransactionClient;
 
-const MAX_ATTEMPTS = 5;
+const MAX_ATTEMPTS = 8;
 const KEY_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** Dos operaciones chocaron al mismo tiempo: PostgreSQL deshizo una y se puede repetir. */
@@ -81,6 +81,10 @@ export class OperationsService implements OnModuleInit {
           { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10_000, timeout: 20_000 },
         );
       } catch (err: any) {
+        // El candado de la base impidió dos citas cruzadas: se responde como "horario tomado".
+        if (/CITA_SOLAPADA/.test(String(err?.message || ''))) {
+          throw new BadRequestException('Ese horario acaba de ser tomado por otra cita. Elige otra hora.');
+        }
         if (!isWriteConflict(err) && !isRepeatedKey(err)) throw err;
         if (attempt >= MAX_ATTEMPTS) {
           throw new ConflictException('Otra persona estaba guardando al mismo tiempo. Intenta de nuevo.');

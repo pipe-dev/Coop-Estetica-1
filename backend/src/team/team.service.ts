@@ -1,11 +1,13 @@
 import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { TtlCache } from '../common/utils/ttl-cache';
-import { sanitizePhone, sanitizeString } from '../common/utils/sanitizer';
+import { sanitizeEmail, sanitizePhone, sanitizeString } from '../common/utils/sanitizer';
 import { OperationsService } from '../common/operations.service';
 import { Actor } from '../common/actor';
 import { toCOP } from '../common/utils/money';
 import { PinService } from '../common/pin.service';
+import { assertDateStr, getTodayBogotaStr } from '../common/utils/bogota-date';
+import { addDays, loadSchedule, validateWorkDays, validateWorkHours, windowFor } from '../appointments/schedule';
 
 @Injectable()
 export class TeamService {
@@ -55,6 +57,9 @@ export class TeamService {
     experience?: string;
     color?: string;
     commissionRate?: number;
+    workDays?: number[];
+    workStart?: number | null;
+    workEnd?: number | null;
   }, actor?: Actor) {
     const cleanName = sanitizeString(data.name, 100);
     if (!cleanName) throw new BadRequestException('El nombre de la especialista es obligatorio.');
@@ -62,6 +67,9 @@ export class TeamService {
     if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
       throw new BadRequestException('El porcentaje de comisión debe estar entre 0 y 100.');
     }
+    const schedule: Record<string, unknown> = {};
+    if (data.workDays !== undefined) schedule.workDays = validateWorkDays(data.workDays);
+    if (data.workStart !== undefined || data.workEnd !== undefined) Object.assign(schedule, validateWorkHours(data.workStart, data.workEnd));
     const created = await this.ops.run(actor || { id: 'sistema', name: 'Sistema', role: 'SYSTEM' }, 'equipo.crear', async (tx) => {
       const member = await tx.teamMember.create({
         data: {
@@ -74,6 +82,7 @@ export class TeamService {
           color: data.color || '#D4AF37',
           commissionRate: rate,
           active: true,
+          ...schedule,
         },
       });
       await this.ops.audit(tx, actor, 'ESPECIALISTA_CREADA', `Creó a ${member.name} con comisión del ${rate}%`, {
@@ -95,11 +104,26 @@ export class TeamService {
     if (data.name !== undefined) updateData.name = sanitizeString(data.name, 100);
     if (data.role !== undefined) updateData.role = sanitizeString(data.role, 80);
     if (data.phone !== undefined) updateData.phone = sanitizePhone(data.phone);
+    if (data.email !== undefined) {
+      const email = String(data.email || '').trim();
+      updateData.email = email ? sanitizeEmail(email) : null;
+      if (email && !updateData.email) throw new BadRequestException('Ese correo no es válido.');
+    }
     if (data.avatar !== undefined) updateData.avatar = data.avatar;
     if (data.bio !== undefined) updateData.bio = sanitizeString(data.bio, 400);
     if (data.experience !== undefined) updateData.experience = sanitizeString(data.experience, 50);
     if (data.color !== undefined) updateData.color = data.color;
     if (data.active !== undefined) updateData.active = Boolean(data.active);
+    if (data.workDays !== undefined) updateData.workDays = validateWorkDays(data.workDays);
+    if (data.workStart !== undefined || data.workEnd !== undefined) {
+      Object.assign(
+        updateData,
+        validateWorkHours(
+          data.workStart === undefined ? exists.workStart : data.workStart,
+          data.workEnd === undefined ? exists.workEnd : data.workEnd,
+        ),
+      );
+    }
     if (updateData.name !== undefined && updateData.name.length < 2) throw new BadRequestException('Escribe el nombre de la especialista.');
 
     let newRate: number | null = null;
@@ -134,6 +158,9 @@ export class TeamService {
         changes.push(`comisión: ${exists.commissionRate}% → ${newRate}% (${open.length} citas por cobrar actualizadas)`);
       }
       if (updateData.name !== undefined && updateData.name !== exists.name) changes.push(`nombre: ${exists.name} → ${updateData.name}`);
+      const hoursOf = (m: { workDays: number[]; workStart: number | null; workEnd: number | null }) =>
+        `${m.workDays.join(',')}|${m.workStart ?? ''}|${m.workEnd ?? ''}`;
+      if (hoursOf(member) !== hoursOf(exists)) changes.push('cambió sus días u horario de atención');
       if (updateData.active !== undefined && updateData.active !== exists.active) changes.push(updateData.active ? 'la activó' : 'la desactivó');
       if (changes.length > 0) {
         await this.ops.audit(tx, actor, newRate !== null ? 'COMISION_ESPECIALISTA_CAMBIADA' : 'ESPECIALISTA_EDITADA',
@@ -143,7 +170,82 @@ export class TeamService {
       return member;
     });
     this.invalidateCache();
-    return updated;
+    return { ...updated, scheduleConflicts: await this.countScheduleConflicts(updated) };
+  }
+
+  /** Citas futuras que quedaron en un día u hora en que la especialista ya no atiende (hay que moverlas). */
+  private async countScheduleConflicts(member: { id: string; name: string; workDays: number[]; workStart: number | null; workEnd: number | null }) {
+    const cfg = await loadSchedule(this.prisma);
+    const rows = await this.prisma.appointment.findMany({
+      where: {
+        specialistId: member.id,
+        date: { gte: getTodayBogotaStr() },
+        deletedAt: null,
+        isBlocked: false,
+        status: { in: ['Reservada', 'En Atención'] },
+      },
+      select: { date: true, time: true, duration: true },
+    });
+    return rows.filter((r) => {
+      const window = windowFor(member, r.date, cfg, []);
+      if (!window) return true;
+      const m = /^\s*(\d{1,2}):(\d{2})\s*([AaPp][Mm])?/.exec(r.time);
+      if (!m) return false;
+      let h = Number(m[1]);
+      if (/pm/i.test(m[3] || '') && h < 12) h += 12;
+      if (/am/i.test(m[3] || '') && h === 12) h = 0;
+      const start = h * 60 + Number(m[2]);
+      return start < window.start || start + (r.duration || 60) > window.end;
+    }).length;
+  }
+
+  // ---------------- Ausencias (vacaciones, incapacidad, permisos de varios días) ----------------
+  async listTimeOff() {
+    return this.prisma.timeOff.findMany({
+      where: { endDate: { gte: addDays(getTodayBogotaStr(), -30) } },
+      orderBy: { startDate: 'asc' },
+    });
+  }
+
+  async createTimeOff(data: { specialistId?: string; startDate?: string; endDate?: string; reason?: string }, actor: Actor) {
+    const startDate = assertDateStr(data?.startDate, 'La fecha de inicio');
+    const endDate = assertDateStr(data?.endDate || data?.startDate, 'La fecha de regreso');
+    if (endDate < startDate) throw new BadRequestException('La fecha final no puede ser antes de la inicial.');
+    if (endDate < getTodayBogotaStr()) throw new BadRequestException('Esa ausencia ya pasó por completo.');
+    if (endDate > addDays(startDate, 400)) throw new BadRequestException('Una ausencia no puede durar más de 400 días.');
+    const reason = sanitizeString(data?.reason, 80) || 'Ausencia';
+    const member = await this.prisma.teamMember.findFirst({ where: { id: String(data?.specialistId || ''), deletedAt: null } });
+    if (!member) throw new NotFoundException('Especialista no encontrada.');
+    const affectedAppointments = await this.prisma.appointment.count({
+      where: {
+        specialistId: member.id,
+        date: { gte: startDate, lte: endDate },
+        deletedAt: null,
+        isBlocked: false,
+        status: { in: ['Reservada', 'En Atención'] },
+      },
+    });
+    const row = await this.ops.run(actor, 'equipo.ausencia', async (tx) => {
+      const created = await tx.timeOff.create({ data: { specialistId: member.id, startDate, endDate, reason } });
+      await this.ops.audit(tx, actor, 'AUSENCIA_CREADA', `Registró la ausencia de ${member.name} del ${startDate} al ${endDate}: ${reason}`, {
+        especialistaId: member.id,
+        citasAfectadas: affectedAppointments,
+      });
+      return created;
+    });
+    return { ...row, affectedAppointments };
+  }
+
+  async deleteTimeOff(id: string, actor: Actor) {
+    const row = await this.prisma.timeOff.findUnique({ where: { id }, include: { specialist: { select: { name: true } } } });
+    if (!row) throw new NotFoundException('Esa ausencia ya no existe.');
+    return this.ops.run(actor, `equipo.quitar-ausencia:${id}`, async (tx) => {
+      await tx.timeOff.delete({ where: { id } });
+      await this.ops.audit(tx, actor, 'AUSENCIA_QUITADA', `Quitó la ausencia de ${row.specialist.name} (${row.startDate} al ${row.endDate})`, {
+        especialistaId: row.specialistId,
+      });
+      return { id, removed: true };
+    });
   }
 
   /** No se borra: se oculta. Con comisiones o citas pendientes no se permite. */

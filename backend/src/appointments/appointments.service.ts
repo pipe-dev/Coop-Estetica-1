@@ -9,11 +9,7 @@ import { parseAmount, parseCommissionRate, toCOP } from '../common/utils/money';
 import { sanitizeEmail, sanitizePhone, sanitizeString } from '../common/utils/sanitizer';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppointmentMailer } from './appointment-mailer.service';
-
-// Horario laboral: 8:00 AM a 7:00 PM
-const OPEN_MINUTE = 8 * 60;
-const CLOSE_MINUTE = 19 * 60;
-const SLOT_STEP = 30;
+import { addDays, assertNotOnLeave, loadSchedule, ScheduleConfig, timeOffOn, timeOffOverlapping, windowFor } from './schedule';
 
 interface BookingInput {
   clientName?: string;
@@ -120,39 +116,61 @@ export class AppointmentsService {
   // DISPONIBILIDAD
   // ----------------------------------------------------
   async getAvailability(date?: string, durationMinutes = 60, specialistId?: string) {
+    const cfg = await loadSchedule(this.prisma);
     const today = getTodayBogotaStr();
     const day = date ? assertDateStr(date) : today;
-    if (day < today) return { availableSlots: [], suggestedSpecialistId: null, pastDate: true };
+    const none = (extra: Record<string, unknown> = {}) => ({ availableSlots: [], suggestedSpecialistId: null, slotSuggestions: {}, ...extra });
+    if (day < today) return none({ pastDate: true });
+    if (day > addDays(today, cfg.maxAdvanceDays)) {
+      return none({ tooFar: true, reason: `Solo se puede reservar con hasta ${cfg.maxAdvanceDays} días de anticipación.` });
+    }
 
     const closed = await this.prisma.closedDate.findUnique({ where: { date: day } });
-    if (closed) return { availableSlots: [], suggestedSpecialistId: null, closed: true, reason: closed.reason };
+    if (closed) return none({ closed: true, reason: closed.reason });
 
     const anyone = !specialistId || specialistId === 'any';
     const specialists = await this.prisma.teamMember.findMany({
       where: { active: true, deletedAt: null, ...(anyone ? {} : { id: specialistId }) },
-      select: { id: true },
     });
+    const off = await timeOffOverlapping(this.prisma, day, day);
+    const working = specialists.map((s) => ({ member: s, window: windowFor(s, day, cfg, off) })).filter((x) => x.window !== null) as Array<{
+      member: TeamMember;
+      window: { start: number; end: number };
+    }>;
+    if (working.length === 0) {
+      const leave = !anyone ? timeOffOn(off, String(specialistId), day) : undefined;
+      return none({ off: true, reason: leave ? leave.reason : anyone ? 'Ese día no hay especialistas atendiendo.' : 'La especialista no atiende ese día.' });
+    }
+
     const booked = await this.bookedOn(this.prisma, day);
     const duration = Math.max(15, Number(durationMinutes) || 60);
-    const firstMinute = day === today ? getBogotaMinutesNow() + 1 : 0;
+    const firstMinute = day === today ? getBogotaMinutesNow() + 1 + cfg.minNoticeMinutes : 0;
+
+    // Cuadrícula del negocio, más los rangos "pegados" al borde de la jornada, al fin de otra cita o justo
+    // antes de la siguiente: así no quedan minutos sueltos que nadie puede reservar.
+    const starts = new Set<number>();
+    for (let s = cfg.openMinute; s + duration <= cfg.closeMinute; s += cfg.slotStep) starts.add(s);
+    for (const { member, window } of working) {
+      starts.add(window.start);
+      starts.add(window.end - duration);
+      for (const app of booked) {
+        if (app.specialistId !== member.id) continue;
+        const appStart = clockToMinutes(app.time);
+        starts.add(appStart + this.durationOf(app));
+        starts.add(appStart - duration);
+      }
+    }
 
     const availableSlots: string[] = [];
     const slotSuggestions: Record<string, string> = {};
-    // Además de la cuadrícula de 30 minutos se ofrecen los rangos "pegados": justo al terminar otra cita
-    // o justo antes de la siguiente, para que no queden minutos sueltos sin poder usarse.
-    const starts = new Set<number>();
-    for (let s = OPEN_MINUTE; s + duration <= CLOSE_MINUTE; s += SLOT_STEP) starts.add(s);
-    for (const app of booked) {
-      if (!anyone && app.specialistId !== specialistId) continue;
-      const appStart = clockToMinutes(app.time);
-      const appEnd = appStart + this.durationOf(app);
-      for (const s of [appEnd, appStart - duration]) {
-        if (s >= OPEN_MINUTE && s + duration <= CLOSE_MINUTE) starts.add(s);
-      }
-    }
     for (const start of [...starts].sort((a, b) => a - b)) {
-      if (start < firstMinute) continue;
-      const free = this.leastBusy(specialists, booked, start, duration);
+      if (start < firstMinute || start < cfg.openMinute || start + duration > cfg.closeMinute) continue;
+      const free = this.leastBusy(
+        working.filter((w) => start >= w.window.start && start + duration <= w.window.end).map((w) => w.member),
+        booked,
+        start,
+        duration,
+      );
       if (!free) continue;
       const label = this.formatMinutes(start);
       availableSlots.push(label);
@@ -168,7 +186,6 @@ export class AppointmentsService {
       .filter((s) => !this.findClash(booked.filter((app) => app.specialistId === s.id), start, duration))
       .sort((a, b) => countOf(a.id) - countOf(b.id))[0];
   }
-
   // ----------------------------------------------------
   // RESERVAS
   // ----------------------------------------------------
@@ -210,11 +227,19 @@ export class AppointmentsService {
     const serviceIds = [...new Set((data.serviceIds?.length ? data.serviceIds : [data.serviceId]).map((id) => String(id || '').trim()))].filter(Boolean);
     if (serviceIds.length === 0) throw new BadRequestException('Debes seleccionar al menos un servicio.');
 
+    const cfg = await loadSchedule(this.prisma);
     if (isPublic) {
       const today = getTodayBogotaStr();
       if (date < today) throw new BadRequestException('No es posible agendar citas en fechas pasadas.');
-      if (date === today && time.minutes <= getBogotaMinutesNow()) {
-        throw new BadRequestException('Esa hora ya pasó en el día de hoy. Selecciona un horario próximo.');
+      if (date > addDays(today, cfg.maxAdvanceDays)) {
+        throw new BadRequestException(`Solo se puede reservar con hasta ${cfg.maxAdvanceDays} días de anticipación.`);
+      }
+      if (date === today && time.minutes <= getBogotaMinutesNow() + cfg.minNoticeMinutes) {
+        throw new BadRequestException(
+          cfg.minNoticeMinutes > 0
+            ? 'Esa hora ya no se puede reservar: se necesita más anticipación. Selecciona un horario más adelante.'
+            : 'Esa hora ya pasó en el día de hoy. Selecciona un horario próximo.',
+        );
       }
     }
 
@@ -233,11 +258,13 @@ export class AppointmentsService {
       const price = services.reduce((total, s) => total + s.price, 0);
       const supplyCost = services.reduce((total, s) => total + (s.supplyCost || 0), 0);
       const duration = services.reduce((total, s) => total + (s.duration || 45), 0);
-      if (isPublic && (time.minutes < OPEN_MINUTE || time.minutes + duration > CLOSE_MINUTE)) {
-        throw new BadRequestException('El horario seleccionado excede la jornada laboral (8:00 AM - 7:00 PM).');
+      if (isPublic && (time.minutes < cfg.openMinute || time.minutes + duration > cfg.closeMinute)) {
+        throw new BadRequestException(
+          `El horario seleccionado está fuera de la jornada (${this.formatMinutes(cfg.openMinute)} - ${this.formatMinutes(cfg.closeMinute)}).`,
+        );
       }
 
-      const specialist = await this.chooseSpecialist(tx, data.specialistId, date, time.minutes, duration);
+      const specialist = await this.chooseSpecialist(tx, data.specialistId, date, time.minutes, duration, isPublic, cfg);
       const commissionAmount = Math.round((price * specialist.commissionRate) / 100);
       const client = await this.registerClient(tx, { name: clientName, phone: clientPhone, email: clientEmail, notes });
 
@@ -279,19 +306,41 @@ export class AppointmentsService {
     return appointment;
   }
 
-  private async chooseSpecialist(tx: Tx, requestedId: unknown, date: string, start: number, duration: number): Promise<TeamMember> {
+  /**
+   * Elige a la especialista. Las ausencias se respetan siempre; el horario y los días de la especialista
+   * solo se exigen en la página pública (el personal puede agendar un turno extra, nunca un cruce).
+   */
+  private async chooseSpecialist(
+    tx: Tx,
+    requestedId: unknown,
+    date: string,
+    start: number,
+    duration: number,
+    isPublic: boolean,
+    cfg: ScheduleConfig,
+  ): Promise<TeamMember> {
     const id = String(requestedId || 'any');
     const booked = await this.bookedOn(tx, date);
+    const off = await timeOffOverlapping(tx, date, date);
+    const works = (m: TeamMember) => {
+      if (timeOffOn(off, m.id, date)) return false;
+      if (!isPublic) return true;
+      const window = windowFor(m, date, cfg, off);
+      return window !== null && start >= window.start && start + duration <= window.end;
+    };
 
     if (id === 'any') {
       const team = await tx.teamMember.findMany({ where: { active: true, deletedAt: null } });
-      const free = this.leastBusy(team, booked, start, duration);
+      const free = this.leastBusy(team.filter(works), booked, start, duration);
       if (!free) throw new BadRequestException('Ninguna especialista tiene ese espacio libre. Elige otra hora.');
       return free;
     }
 
     const specialist = await tx.teamMember.findFirst({ where: { id, active: true, deletedAt: null } });
     if (!specialist) throw new BadRequestException('La especialista seleccionada no se encuentra disponible.');
+    const leave = timeOffOn(off, id, date);
+    if (leave) throw new BadRequestException(`${specialist.name} no atiende el ${date}: ${leave.reason}.`);
+    if (!works(specialist)) throw new BadRequestException(`${specialist.name} no atiende a esa hora ese día. Elige otro horario.`);
     if (this.findClash(booked.filter((app) => app.specialistId === id), start, duration)) {
       throw new BadRequestException(`${specialist.name} no tiene ese espacio libre. Elige otra hora.`);
     }
@@ -399,6 +448,7 @@ export class AppointmentsService {
         await this.assertDayOpen(tx, app.date);
         const specialist = await tx.teamMember.findFirst({ where: { id: app.specialistId, active: true, deletedAt: null } });
         if (!specialist) throw new BadRequestException(`${app.specialistName} ya no está activa. Agenda una cita nueva.`);
+        await assertNotOnLeave(tx, specialist, app.date);
         const clash = this.findClash(await this.bookedOn(tx, app.date, app.specialistId), clockToMinutes(app.time), this.durationOf(app), id);
         if (clash) throw new BadRequestException(`Ese espacio ya está ocupado a las ${clash.time}. Agenda una cita nueva.`);
       }
@@ -615,6 +665,7 @@ export class AppointmentsService {
       await this.assertDayOpen(tx, date);
       const specialist = await tx.teamMember.findFirst({ where: { id: String(data.specialistId || ''), deletedAt: null } });
       if (!specialist) throw new NotFoundException('Especialista no encontrada.');
+      await assertNotOnLeave(tx, specialist, date);
       const clash = this.findClash(await this.bookedOn(tx, date, specialist.id), range.start, range.duration);
       if (clash) throw new BadRequestException(`${specialist.name} ya tiene una cita o bloqueo a las ${clash.time}.`);
 
@@ -747,6 +798,7 @@ export class AppointmentsService {
 
       if (update.date || update.time || serviceChanged || specialistChanged) {
         const startMinute = start?.minutes ?? clockToMinutes(app.time);
+        await assertNotOnLeave(tx, { id: specialistId, name: String(update.specialistName ?? app.specialistName) }, date);
         const clash = this.findClash(await this.bookedOn(tx, date, specialistId), startMinute, duration, id);
         if (clash) throw new BadRequestException(`Ya hay una cita o bloqueo a las ${clash.time} en esa fecha.`);
       }
