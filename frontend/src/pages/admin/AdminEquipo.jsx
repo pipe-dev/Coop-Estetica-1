@@ -38,26 +38,27 @@ export default function AdminEquipo() {
   const [isPaying, setIsPaying] = useState(false)
 
   const loadPending = useCallback(async () => {
-    const results = await Promise.allSettled(teamMembers.map(m => api.getPendingPayroll(m.id)))
-    const next = {}
-    let failed = false
-    results.forEach((r, i) => {
-      if (r.status === 'fulfilled') next[teamMembers[i].id] = r.value
-      else failed = true
-    })
-    setPendingMap(next)
-    setPendingError(failed ? 'No se pudo calcular la nómina de alguna especialista. Revisa tu conexión y recarga.' : '')
-  }, [teamMembers])
+    try {
+      const res = await api.getPendingPayroll()
+      const next = {}
+      ;(res?.specialists || []).forEach(p => { next[p.specialistId] = p })
+      setPendingMap(next)
+      setPendingError('')
+    } catch (err) {
+      setPendingError('No se pudo calcular la nómina. Revisa tu conexión y recarga: no pagues hasta que se vea.')
+    }
+  }, [])
 
   useEffect(() => {
     if (teamMembers.length > 0) loadPending()
   }, [teamMembers.length, payrollRecords.length, appointments.length, transactions.length, loadPending])
 
   const calculateCommissionForMember = (memberId) => {
-    const p = pendingMap[memberId]
-    if (!p) {
+    if (pendingError && Object.keys(pendingMap).length === 0) {
       return { finishedCount: 0, totalGenerated: 0, grossCommission: 0, pendingAdvances: 0, commissionAmount: 0, salonRetention: 0, carried: 0, unavailable: true }
     }
+    // Sin movimientos pendientes el servidor no la lista: no hay nada que pagar.
+    const p = pendingMap[memberId] || { services: [], grossRevenue: 0, commissionEarned: 0, advancesDeducted: 0, reversalsDeducted: 0, previousBalance: 0, toPay: 0, carriedBalance: 0 }
     return {
       finishedCount: p.services.length,
       totalGenerated: p.grossRevenue,

@@ -688,7 +688,7 @@ export default function AdminAgenda() {
                             </button>
                           )}
 
-                          {!isSpecialist && app.status === 'Cancelada' && app.status !== 'Pagada' && (
+                          {!isSpecialist && app.status === 'Cancelada' && !app.paidAt && (
                             <button
                               className={styles.reactivateBtn}
                               onClick={() => reactivateAppointment(app.id).catch(err => notify(err?.message || 'Error al reactivar cita'))}

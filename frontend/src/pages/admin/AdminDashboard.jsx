@@ -145,7 +145,7 @@ export default function AdminDashboard() {
                     </td>
                     <td>{app.serviceName}</td>
                     <td>{app.specialistName}</td>
-                    <td className={styles.priceCell}>${app.price.toLocaleString()}</td>
+                    <td className={styles.priceCell}>${Number(app.price ?? app.commissionAmount ?? 0).toLocaleString()}</td>
                     <td>
                       <span className={`${styles.statusTag} ${styles[`status_${app.status.replace(/\s+/g, '_')}`]}`}>
                         {app.status}

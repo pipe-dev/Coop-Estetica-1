@@ -99,7 +99,7 @@ export default function AdminHistorial() {
           icon: Scissors,
           title: a.serviceName || 'Servicio de Estética',
           actor: `Clienta: ${a.clientName || 'Cliente'} (${a.clientPhone || 'Sin teléfono'})`,
-          details: `Precio de lista: $${Number(a.price || 0).toLocaleString()} COP • Honorario neto (${specRate}%): $${netAmount.toLocaleString()} COP`,
+          details: `${a.price !== undefined ? `Precio de lista: $${Number(a.price).toLocaleString()} COP • ` : ''}Honorario neto (${specRate}%): $${netAmount.toLocaleString()} COP`,
           amount: isCancelled ? 0 : netAmount,
           amountPrefix: isCancelled ? '🚫 ' : '+',
           originalApp: a,

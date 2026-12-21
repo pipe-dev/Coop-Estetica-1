@@ -766,10 +766,10 @@ export const api = {
     return parseApiJsonOrThrow(res, 'No se pudo anular el movimiento')
   },
 
-  async getPendingPayroll(specialistId, periodEnd) {
-    const params = new URLSearchParams({ specialistId })
-    if (periodEnd) params.append('periodEnd', periodEnd)
-    const res = await authFetch(`${API_BASE_URL}/cash/payroll/pending?${params.toString()}`)
+  // Nómina pendiente de todas las especialistas con movimiento: { until, specialists: [...] }
+  async getPendingPayroll(periodEnd) {
+    const qs = periodEnd ? `?periodEnd=${encodeURIComponent(periodEnd)}` : ''
+    const res = await authFetch(`/cash/payroll/pending${qs}`)
     return parseApiJsonOrThrow(res, 'No se pudo calcular la nómina')
   },
 

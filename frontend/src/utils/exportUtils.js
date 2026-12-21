@@ -4,6 +4,7 @@
  * 'ñ', and Colombian peso formatting in Microsoft Excel, Google Sheets and Numbers.
  */
 
+import { notify } from './dialogs'
 import { getLocalDateString, toBogotaDateString } from './currencyUtils'
 
 // Helper to escape values for RFC 4180 compliant CSV.
@@ -38,7 +39,7 @@ const bogotaTxDate = (d) => toBogotaDateString(d) || ''
  */
 export function downloadCSV({ headers, rows, filename = 'reporte.csv' }) {
   if (!headers || !rows || rows.length === 0) {
-    alert('No hay datos disponibles para exportar con los filtros seleccionados.')
+    notify('No hay datos disponibles para exportar con los filtros seleccionados.')
     return
   }
 
