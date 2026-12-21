@@ -138,7 +138,19 @@ export class AppointmentsService {
 
     const availableSlots: string[] = [];
     const slotSuggestions: Record<string, string> = {};
-    for (let start = OPEN_MINUTE; start + duration <= CLOSE_MINUTE; start += SLOT_STEP) {
+    // Además de la cuadrícula de 30 minutos se ofrecen los rangos "pegados": justo al terminar otra cita
+    // o justo antes de la siguiente, para que no queden minutos sueltos sin poder usarse.
+    const starts = new Set<number>();
+    for (let s = OPEN_MINUTE; s + duration <= CLOSE_MINUTE; s += SLOT_STEP) starts.add(s);
+    for (const app of booked) {
+      if (!anyone && app.specialistId !== specialistId) continue;
+      const appStart = clockToMinutes(app.time);
+      const appEnd = appStart + this.durationOf(app);
+      for (const s of [appEnd, appStart - duration]) {
+        if (s >= OPEN_MINUTE && s + duration <= CLOSE_MINUTE) starts.add(s);
+      }
+    }
+    for (const start of [...starts].sort((a, b) => a - b)) {
       if (start < firstMinute) continue;
       const free = this.leastBusy(specialists, booked, start, duration);
       if (!free) continue;
