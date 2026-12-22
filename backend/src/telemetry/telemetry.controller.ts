@@ -31,6 +31,9 @@ const clip = (value: unknown, max: number): string | undefined => {
   const text = typeof value === 'string' ? value : JSON.stringify(value) ?? String(value);
   return text.length > max ? `${text.slice(0, max)}…` : text;
 };
+/** Versión de la página que envía el error (commit corto). Es solo una etiqueta: si no tiene forma de commit, se ignora. */
+const pageCommit = (value: unknown): string | undefined =>
+  typeof value === 'string' && /^[0-9a-z-]{3,40}$/i.test(value.trim()) ? value.trim() : undefined;
 
 @Controller('api/system-logs')
 export class TelemetryController {
@@ -68,6 +71,7 @@ export class TelemetryController {
       error?: any;
       metadata?: Record<string, any>;
       version?: string;
+      commit?: string;
       environment?: string;
     },
     @Req() req: ExpressRequest,
@@ -90,6 +94,7 @@ export class TelemetryController {
       clientIp,
       userAgent,
       version: clip(body.version, 40),
+      commit: pageCommit(body.commit), // sin dato: queda la versión del servidor
       environment: clip(body.environment, 40),
     });
 

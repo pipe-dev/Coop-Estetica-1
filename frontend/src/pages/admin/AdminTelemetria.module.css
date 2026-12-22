@@ -298,6 +298,7 @@
 
 .versionBadge {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   background: #181818;
@@ -314,6 +315,11 @@
   padding: 1px 6px;
   border-radius: 4px;
   font-family: monospace;
+}
+
+.commitLabel {
+  color: #777;
+  margin-left: 2px;
 }
 
 .mainTitle {

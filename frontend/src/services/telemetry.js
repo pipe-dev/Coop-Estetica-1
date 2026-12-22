@@ -7,6 +7,8 @@ const getTelemetryBaseUrl = () => {
 };
 const API_BASE_URL = getTelemetryBaseUrl();
 const APP_VERSION = `v${import.meta.env.VITE_APP_VERSION || '1.0.0'}`;
+// Versión publicada de la página (commit corto): así cada error dice de qué versión de la página salió.
+const PAGE_COMMIT = import.meta.env.VITE_APP_COMMIT || undefined;
 
 const SENSITIVE_KEYS = [
   'password',
@@ -80,6 +82,7 @@ export async function logClientEvent({
       error: errorDetails,
       metadata: sanitizeClientPayload(metadata),
       version: APP_VERSION,
+      commit: PAGE_COMMIT,
       environment: import.meta.env.MODE || 'production',
     };
 

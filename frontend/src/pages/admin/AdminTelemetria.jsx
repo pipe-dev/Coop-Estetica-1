@@ -31,6 +31,9 @@ import styles from './AdminTelemetria.module.css'
 import { backdropClose } from '../../utils/backdropClose'
 import { confirmDialog } from '../../utils/dialogs'
 
+// Versión publicada de la página (Vercel). La del servidor (Render) llega en stats.gitCommit.
+const PAGE_COMMIT = import.meta.env.VITE_APP_COMMIT || 'desconocida'
+
 export default function AdminTelemetria() {
   const { currentUserRole, businessConfig } = useAdmin()
 
@@ -241,7 +244,7 @@ export default function AdminTelemetria() {
       reportText += `REPORTE COMPLETO DE TELEMETRÍA Y LOGS DEL SISTEMA\n`
       reportText += `Catheryne Ríos Estética — Consola de Diagnóstico de Infraestructura\n`
       reportText += `Generado: ${generatedAt}\n`
-      reportText += `Versión: ${stats.appVersion || `v${import.meta.env.VITE_APP_VERSION || '1.0.0'}`} • ${stats.gitCommit || 'main-prod'} | Entorno: Producción\n`
+      reportText += `Versión: ${stats.appVersion || `v${import.meta.env.VITE_APP_VERSION || '1.0.0'}`} • Servidor ${stats.gitCommit || 'main-prod'} • Página ${PAGE_COMMIT} | Entorno: Producción\n`
       reportText += `Total de registros exportados: ${allLogs.length}\n`
       reportText += `Estado General de Salud: ${stats.systemHealth || 'OPTIMO'}\n`
       reportText += `================================================================================\n\n`
@@ -570,10 +573,13 @@ export default function AdminTelemetria() {
               </span>
             </div>
 
-            <div className={styles.versionBadge}>
+            <div className={styles.versionBadge} data-testid="version-badge">
               <Server size={13} />
               <span>{stats.appVersion || `v${import.meta.env.VITE_APP_VERSION || '1.0.0'}`}</span>
-              <span className={styles.commitPill}>{stats.gitCommit || 'main-prod'}</span>
+              <span className={styles.commitLabel}>Servidor</span>
+              <span className={styles.commitPill} title="Versión publicada del servidor (Render)">{stats.gitCommit || 'main-prod'}</span>
+              <span className={styles.commitLabel}>· Página</span>
+              <span className={styles.commitPill} title="Versión publicada de la página (Vercel)">{PAGE_COMMIT}</span>
             </div>
           </div>
 
