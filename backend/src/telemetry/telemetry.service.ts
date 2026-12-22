@@ -19,7 +19,7 @@ export interface LogEventParams {
 }
 
 const APP_VERSION = 'v1.0.0';
-const GIT_COMMIT = 'main-prod';
+const GIT_COMMIT = (process.env.RENDER_GIT_COMMIT || '').slice(0, 7) || 'main-prod'; // Render lo pone al desplegar
 const SENSITIVE_KEYS = [
   'password',
   'token',
