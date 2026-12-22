@@ -1,5 +1,10 @@
 # Mantener Render Activo Gratis (\$0 USD)
 
+> **Ya no hace falta configurar nada de esta página:** desde diciembre de 2026 el servidor se mantiene despierto
+> desde Supabase (ver [`../supabase-keepalive`](../supabase-keepalive/README.md)). Lo de abajo queda solo como
+> alternativa. Si activas otro, usa el mismo horario: lo que gasta las 750 h gratis de Render es el tiempo que el
+> servidor pasa despierto (con cualquier método), no la cantidad de llamadas.
+
 El backend ya incluye la ruta ultra liviana **`GET /api/ping`** (responde en <1 ms desde memoria RAM **sin consultar Supabase**).  
 Por su parte, `.github/workflows/keep-alive.yml` sigue ejecutando `GET /api/health` dos veces al día para que Supabase tampoco entre en pausa.
 
